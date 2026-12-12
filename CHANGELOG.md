@@ -4,6 +4,26 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-13
+
+Final closure patch (see FINAL_RELEASE_REPORT.md closure addendum).
+
+### Fixed
+
+- Timestamps with >9 fractional digits are now truncated to
+  nanosecond precision instead of failing to parse (jiff parity with
+  the previous chrono behavior). Leap-second `:60` inputs normalize
+  to `:59` (documented).
+
+### Added (tests/evidence only, no behavior change)
+
+- Hardening tests: gzip CRC/truncation, Unicode filenames, no-ANSI
+  outputs, bundle byte-reproducibility, manifest path-traversal
+  rejection, pathological-regex linearity, duplicate-JSON-key
+  semantics, 1M-record high-cardinality boundedness, YAML event-cap
+  boundary, DST-offset/leap-second timestamp cases.
+- Closure benchmark reproduction recorded in PERFORMANCE.md.
+
 ## [0.2.0] — 2026-12-12
 
 Hardening & modernization release. See FINAL_RELEASE_REPORT.md.

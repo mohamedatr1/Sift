@@ -58,10 +58,10 @@ lines). Best of 3 runs each:
 
 | Operation | Best time | Throughput |
 |---|---|---|
-| `sift scan --jobs 1 --format json` | 3.560 s | 37.2 MB/s |
-| `sift scan --jobs 0 --format json` (parallel) | 1.864 s | 71.1 MB/s (1.91×) |
-| `sift query --level error --format jsonl` (mixed dir) | 3.075 s | 43.1 MB/s over input bytes |
-| Parallel scan peak working set (50 ms sampling) | **27.9 MB** | for 132.5 MiB input / 1M records |
+| `sift scan --jobs 1 --format json` | 3.982 s | 33.3 MB/s |
+| `sift scan --jobs 0 --format json` (parallel) | 2.179 s | 60.8 MB/s (1.64×) |
+| `sift query --level error --format jsonl` (mixed dir) | 3.402 s | 38.9 MB/s over input bytes |
+| Parallel scan peak working set (50 ms sampling) | **29.0 MB** | for 132.5 MiB input / 1M records |
 
 The ~28 MB peak is the bounded-memory claim made concrete (hardening round re-measurement: peak essentially unchanged while throughput rose; see note below):
 cardinality caps (50k keys × 4 workers), 64 KiB buffers and 1 MiB
@@ -114,6 +114,21 @@ file per invocation in this comparison because the generated
 mixed-format directory is outside jq's domain; multi-file formats
 are precisely where Sift's normalized model applies and jq does not
 compete.
+
+## Closure reproduction (2026-12-13)
+
+Independent re-run on the same box (**Intel i5-8350U @1.70 GHz, 7.9 GB
+RAM, Windows 11 Pro, rustc 1.100.1 windows-gnu**, release profile as
+above, same generator seed/settings, best-of-3 scripted runs):
+scan seq 33.3 MB/s, parallel 60.8 MB/s, query 38.9 MB/s, **peak WS
+29.0 MB** — memory reproduces tightly; throughput varies ±10–30%
+run-to-run on this shared dev machine (Criterion scan medians this
+run: seq 27.6 MiB/s, par 27.2 MiB/s with wide intervals; microbenches
+stable: JSONL parse 4.58 µs, logfmt 4.60 µs, plain 1.70 µs).
+Treat single-run throughput figures — ours included — as
+machine- and load-dependent; the bounded-memory result is the
+structural claim and it reproduces across every run (27–29 MB at
+132 MiB input; ~6 MB sampled on the 200k high-cardinality file).
 
 ## What was not measured (and why)
 

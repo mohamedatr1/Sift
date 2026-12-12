@@ -1,6 +1,6 @@
 # Sift â€” complete project (docs + codebase)
 
-Generated: 2026-12-12 21:41:05 +01:00 by scripts/generate-all-project.ps1
+Generated: 2026-12-13 00:30:40 +01:00 by scripts/generate-all-project.ps1
 Files included: 64 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
 
 ## Contents
@@ -1632,7 +1632,7 @@ dependencies = [
 
 [[package]]
 name = "sift"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -1993,7 +1993,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 ```toml
 [package]
 name = "sift"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.85"
 description = "High-performance Rust log analysis and incident intelligence engine"
@@ -2057,6 +2057,26 @@ members = ["."]
 All notable changes are recorded here. Format: [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
+
+## [0.2.1] — 2026-12-13
+
+Final closure patch (see FINAL_RELEASE_REPORT.md closure addendum).
+
+### Fixed
+
+- Timestamps with >9 fractional digits are now truncated to
+  nanosecond precision instead of failing to parse (jiff parity with
+  the previous chrono behavior). Leap-second `:60` inputs normalize
+  to `:59` (documented).
+
+### Added (tests/evidence only, no behavior change)
+
+- Hardening tests: gzip CRC/truncation, Unicode filenames, no-ANSI
+  outputs, bundle byte-reproducibility, manifest path-traversal
+  rejection, pathological-regex linearity, duplicate-JSON-key
+  semantics, 1M-record high-cardinality boundedness, YAML event-cap
+  boundary, DST-offset/leap-second timestamp cases.
+- Closure benchmark reproduction recorded in PERFORMANCE.md.
 
 ## [0.2.0] — 2026-12-12
 
@@ -2648,115 +2668,52 @@ level=info msg="request completed" service=api path=/v1/items?api_key=please-red
 ## FINAL_AUDIT.md
 
 ```markdown
-# Sift — Final Audit (pre-hardening baseline, 2026-12-12)
+# Sift — Final Closure Audit (2026-12-12, independent re-verification)
 
-Scope: complete source, manifests, lockfile, transitive deps, parsers,
-aggregation, pipeline, redaction, correlation, export, CLI, scripts,
-benchmarks, tests, fuzz targets, CI, docs. Baseline commit: `d1055db`
-(+ generator scripts). This audit was written **before** hardening
-changes; fixes are tracked in FINAL_RELEASE_REPORT.md.
+Supersedes the pre-hardening FINAL_AUDIT.md (preserved in git history at
+`d1055db`). Method: re-inspect current tree + execute probes; no prior
+report treated as proof. Baseline: HEAD `82952fe`, tree clean,
+`cargo audit` exit 0 (145 crates), `cargo deny check` ok.
 
-## Dependency state (cargo tree --depth 1, cargo audit)
+## Findings register (closure round)
 
-Direct deps: chrono 0.4.46, clap 4.6, clap_complete 4.6, csv 1.4,
-flate2 1.1, memchr 2.8, rayon 1.12, regex 1.13, serde 1.0, serde_json
-1.0, serde_yaml 0.9.34+deprecated, sha2 0.11, thiserror 2, tracing,
-tracing-subscriber. Dev: criterion 0.7, proptest 1.11, tempfile 3.27.
+| ID | Severity | Component | Issue | Verification method |
+|---|---|---|---|---|
+| C-1 | medium | timestamps (jiff) | DST-boundary offsets, leap seconds, >9-digit fractions unverified | probe tests: same-instant via EST/EDT offsets must compare equal; leap-second and fraction behavior documented either way |
+| C-2 | medium | YAML decoder | Event-count cap (100k) implemented but untested at the boundary | test: >100k-event policy rejected; just-under accepted |
+| C-3 | medium | gzip reader | CRC-corrupt trailer and mid-stream truncation behavior unverified | tests: both must be controlled `CorruptInput`, no panic, no partial counts presented as success |
+| C-4 | medium | discovery/paths | Unicode filenames on Windows unverified | test: scan dir containing `日本語.log` |
+| C-5 | low | outputs | "Never emits ANSI" claim untested | test: human outputs contain no ESC byte |
+| C-6 | medium | bundle export | Byte-reproducibility of two bundles from identical inputs untested | test: build twice, compare every file's SHA-256 |
+| C-7 | medium | bundle verify | Manifest path-traversal entries (`../x`) — code rejects, untested | test: crafted manifest → unsafe-entry problem reported |
+| C-8 | medium | redaction | Pathological custom regex (`(a+)+$`) resource behavior untested | test: completes quickly (linear engine) on 200k-char input |
+| C-9 | medium | aggregation | High-cardinality proof at 200k; brief asks millions-scale | extend unit test to 1M distinct-everything records; E2E sampled RSS |
+| C-10 | low | JSONL parser | Duplicate JSON keys: behavior (serde last-wins) undocumented | test + FORMAT_SPEC note |
+| C-11 | low | plain parser | Severity search is bound to first 160 chars — undocumented bound | FORMAT_SPEC note |
+| C-12 | medium | CI gates | Gate *failure* behavior (deny/audit actually failing CI) never demonstrated | local negative test: deliberately broken deny config must exit non-zero; workflow inspected for `continue-on-error` |
+| C-13 | medium | benchmarks | Published numbers are historical; reproduce on current code + record CPU/RAM/OS | rerun criterion + scripted 1M; record environment in PERFORMANCE.md |
+| C-14 | medium | clean install | Release binary never run in a stripped environment | download v0.2.x asset, run with cleared env against generated data |
+| C-15 | low | files changing mid-read / Ctrl-C | Inherent streaming/OS semantics; must be documented, not claimed | docs in FINAL_RELEASE_REPORT limitations |
 
-`cargo audit` (1641 advisories): **0 vulnerabilities**, 2 warnings:
+## Confirmed-clean areas (re-verified this round)
 
-| Advisory | Crate | Class | Root cause |
-|---|---|---|---|
-| RUSTSEC-2026-0543 | chrono | unmaintained (all versions, no fix) | maintainer soft-deprecated chrono, recommends **jiff** (or `time`) |
-| RUSTSEC-2024-0449 | unsafe-libyaml | unmaintained | c2rust transpilation of libyaml, pulled by deprecated `serde_yaml` (archived Mar 2024) |
+- chrono / serde_yaml / unsafe-libyaml absent from graph
+  (`cargo tree -i` ×3); audit + deny clean, zero exceptions.
+- Bounded structures inventory: see FINAL_RELEASE_REPORT.md §4 table
+  (re-audited in code this round: severity/format enum-bounded by
+  construction; span IDs never stored; attribute keys are per-record
+  only and bounded by the record cap).
+- Sequential ≡ parallel, buffer-size and input-order invariance:
+  hardening tests (re-run this round).
+- Redaction: sources unchanged (hash-verified), temp+rename
+  publication, overlap/overwrite refusals, tamper-evident bundles.
 
-Researched replacements (crates.io, 2026-12-12):
+## Exit criteria for this closure
 
-- **jiff 1.1.1** — MSRV **1.85** ✔, maintained by BurntSushi, pure Rust,
-  named successor to chrono. `time` 0.3.55 needs Rust 1.88 ✘.
-- YAML: `serde-saphyr` (safe, maintained) needs Rust **1.89** ✘;
-  `yaml_serde` still sits on c2rust unsafe libyaml ✘ (moves the problem);
-  `serde_yml` 0.0.13 is itself a deprecated shim over `noyalib` (1.89 ✘);
-  `oneyaml` 1.2 (MSRV 1.85) is new; **`yaml-rust2` 0.13.2 (MSRV 1.85 ✔,
-  pure-Rust YAML 1.2 parser, actively released)** — chosen, with a strict
-  hand-written policy decoder (the only serde-YAML consumer is one typed
-  policy struct, so manual decoding is small and auditable).
-
-## Memory-bound audit (pre-hardening)
-
-| Structure | Bound | Verdict |
-|---|---|---|
-| Read buffer / record size | `--buffer-size` / `--max-record-bytes` ✔ | bounded |
-| Top-error keys, distinct trace/request ids, incident buckets | `--max-cardinality` + overflow flag ✔ | bounded |
-| Query retention + context ring | `--limit`/`--context` ✔ | bounded |
-| Diagnostics samples | hard cap 50 ✔ | bounded |
-| Bundle exported events | `--event-limit` ✔ | bounded |
-| Per-event fields map | bounded by record bytes; values capped 4096 chars ✔-ish | field *count* per record bounded by record size; acceptable, document |
-| **Service distribution (BTreeMap)** | **none — grows with distinct service names** | **FINDING M-1** |
-| **Host distribution (BTreeMap)** | **none — grows with distinct host names** | **FINDING M-2** |
-| Severity distribution | keys are 8 enum variants | inherently bounded ✔ |
-| Format distribution | keys are 3 enum variants | inherently bounded ✔ |
-| Span IDs | never stored | ✔ |
-| FileStats list | grows with input file count (operator-supplied list, not content) | document |
-| Redaction stats | scalar counters ✔ | bounded |
-| Regex automata | size-capped at compile ✔ | bounded |
-| serde_json nesting | serde_json default recursion limit (128) → malformed ✔ (needs explicit test) | verify |
-
-## Parser / pipeline audit notes
-
-- JSONL: serde_json Value parse; non-object → malformed; field values
-  truncated at 4096 chars with `_sift_truncated` marker. Deep nesting
-  behavior relies on serde_json's recursion guard — add explicit test.
-- logfmt: hand-written O(n) scanner; char-Vec allocation per line is
-  O(line length) ✔.
-- Plain: heuristic timestamp/severity; scan head bounded to 160 chars.
-- Framing: chunked reader never accumulates > max-record; multiline
-  continuation respects cap. Invalid UTF-8 → counted malformed.
-- gzip: magic-byte detection, streaming decode; corrupt stream aborts
-  scan with controlled `CorruptInput` (fail-fast, documented).
-- Determinism: discovery sorted ✔, distributions BTree ✔, top-errors
-  sorted ✔, incidents sorted ✔, correlate sorted ✔. Parallel merge in
-  input order ✔. **Not yet tested:** buffer-size invariance, input
-  order permutation invariance (add tests).
-- Ctrl-C: default OS termination; temp+rename publication means no
-  output corruption; no graceful-drain handler (document).
-
-## Redaction audit notes
-
-- Detectors run on message/fields/error_type; field-name rules first.
-- Existing tests cover bearer/assignments/query-params/known-formats/
-  email/nested JSON/logfmt/plain/custom YAML. Gaps to close:
-  duplicate YAML keys silently last-wins (serde_yaml), no policy size
-  limit, no nesting limit — all addressed by the yaml-rust2 decoder.
-- Export paths all go through temp-file + rename; overlap/overwrite
-  preflight ✔; bundle checksums verified + tamper test ✔.
-
-## CI / release audit notes
-
-- `cargo audit` step is `continue-on-error: true` in ci.yml — a
-  security gate that cannot fail the build is not a gate. **FINDING C-1.**
-- No license/ban/source policy (`cargo deny` absent). **FINDING C-2.**
-- Builds not run with `--locked` in CI (lockfile drift invisible). **C-3.**
-- Coverage gate exists (75% lines, measured 80.06%) ✔; MSRV job ✔;
-  cross-target checks ✔; fuzz job (120 s × targets) ✔ — expand targets.
-
-## Findings register (to fix in this round)
-
-| ID | Severity | Finding |
-|---|---|---|
-| D-1 | high (supply chain) | chrono unmaintained (2026-0543) → migrate to jiff |
-| D-2 | high (supply chain) | serde_yaml + unsafe-libyaml unmaintained (2024-0449) → yaml-rust2 + strict decoder w/ dup-key & size/depth limits |
-| D-3 | medium | no license/ban/source policy → cargo-deny config + CI gate; audit continue-on-error removed |
-| M-1/M-2 | high (memory) | service/host distributions unbounded → bounded folding into `__other__` + overflow flag + tests + adversarial E2E |
-| M-3 | medium | JSON deep-nesting / huge field counts untested → add tests |
-| T-1 | medium | determinism under buffer-size/input-order variation untested → add tests |
-| F-1 | medium | fuzz targets miss framing + bundle manifest parsing → add targets + CI matrix entries |
-| R-1 | medium | duplicate YAML keys silently accepted → reject (decoder) |
-| C-1..C-3 | medium | CI security gate can't fail; no deny; no --locked → fix |
-
-Baseline verified state entering this round: 65 tests pass, E2E battery
-33/33, CI+Fuzz green on `d1055db`, release v0.1.0 published (checksums
-verified), coverage 80.06%.
+All C-items either fixed with regression tests or explicitly
+classified PARTIALLY VERIFIED / BLOCKED with reasons in
+FINAL_RELEASE_REPORT.md. Version bump + tagged release with
+verified assets; `all_project_sift.md` regenerated.
 ```
 
 ## FINAL_RELEASE_REPORT.md
@@ -2977,6 +2934,52 @@ on violations ✔ Windows+Linux+MSRV ✔ full tests ✔ benchmarks current ✔
 docs match implementation ✔. No universal secret-detection claim is
 made anywhere; no memory figure is claimed beyond configured caps
 plus measured runtime overhead.
+
+## 13. Closure round addendum (2026-12-13, v0.2.1)
+
+Independent re-verification (FINAL_AUDIT.md rewritten for this round;
+prior reports treated as unproven). Dispositions:
+
+- **C-1 timestamps (VERIFIED):** DST pair instants equal/ordered
+  correctly; leap second `:60` → `:59` (jiff-documented); >9-digit
+  fractions now **truncated** to ns (parity fix this round);
+  pre-epoch/far-future ordering sane; jiff range limit at the
+  year-9999 extreme documented (raw string preserved, record counted).
+- **C-2 YAML event cap (VERIFIED):** boundary test — 100 001-entry
+  flow sequence (under byte cap) rejected by event cap.
+- **C-3 gzip (VERIFIED):** CRC-corrupt trailer and mid-stream
+  truncation both abort with controlled errors (tests).
+- **C-4 unicode filenames (VERIFIED):** `日本語ログ.log` scanned.
+- **C-5 no ANSI (VERIFIED):** human/HTML outputs contain no ESC.
+- **C-6 bundle reproducibility (VERIFIED):** two bundles from identical
+  inputs are byte-identical (every file hashed and compared).
+- **C-7 manifest traversal (VERIFIED):** `../evil.txt` entry reported unsafe.
+- **C-8 pathological regex (VERIFIED):** `(a+)+$` on 200k chars completes
+  (linear-time engine).
+- **C-9 high-cardinality at scale (VERIFIED):** unit test extended to
+  1M fully-distinct records (cap 1000: ≤1001 keys, folded sums exact);
+  E2E sampled peak ~6 MB on the 200k file; 2M-record battery peak 52 MB.
+- **C-10/C-11 docs (VERIFIED):** duplicate-JSON-key semantics and the
+  160-char plain-severity head bound documented + tested.
+- **C-12 gate failure behavior (VERIFIED locally):** a deny config
+  excluding MIT exits 4 with "licenses FAILED" — the gate bites;
+  workflows contain no `continue-on-error` on security steps (grep-verified).
+- **C-13 benchmarks reproduced (VERIFIED):** scripted 1M re-run
+  (seq 33.3 / par 60.8 MB/s, peak 29.0 MB) and Criterion re-run on
+  i5-8350U / 7.9 GB / Win11 Pro / rustc 1.100.1; variance honestly
+  noted in PERFORMANCE.md. No regression hidden.
+- **C-14 clean-environment install (VERIFIED):** release binary in an
+  isolated directory ran doctor/scan/bundle/verify with a stripped
+  environment (system PATH only) — exit 0 throughout.
+- **C-15 inherent limits (documented):** files changing mid-read are
+  processed as-streamed (no snapshot claim); Ctrl-C uses default OS
+  termination (temp+rename prevents corruption); local MSVC execution
+  evidence remains hosted-runner based.
+
+**Release decision (closure): GO for v0.2.1** — patch release with the
+fraction-truncation fix and full re-verification (90 tests). Run IDs
+and asset verification for this tag are recorded in
+VERIFICATION_REPORT.md's addendum after the runs complete.
 ```
 
 ## FORMAT_SPEC.md
@@ -3005,7 +3008,8 @@ is a malformed record. Core-field aliases (first non-empty wins):
 
 All other fields are preserved in `fields` as strings (numbers/bools
 stringified, objects/arrays compact-JSON serialized), each capped at
-4096 chars; truncation sets `_sift_truncated: "true"`.
+4096 chars; truncation sets `_sift_truncated: "true"`. Duplicate keys
+within one JSON object: last value wins (serde_json semantics, tested).
 
 ### 1.2 logfmt
 
@@ -3024,7 +3028,8 @@ Heuristic, documented, never fails structurally:
   `Jan 15 10:30:00` (year = current UTC year), bracketed `[<ts>]`, or a
   ≥10-digit epoch integer. Bare short integers are *not* timestamps.
 - Severity: first token (splitting on non-alphanumeric/underscore) in
-  the message head that normalizes to a known level.
+  the first 160 chars of the message head that normalizes to a known
+  level (bounded scan; tokens deeper in the line are not considered).
 - Service: bracketed `[name]` immediately after the timestamp.
 - Message: remainder after the timestamp prefix (whole line if none).
   Nothing else is stripped.
@@ -4372,10 +4377,10 @@ lines). Best of 3 runs each:
 
 | Operation | Best time | Throughput |
 |---|---|---|
-| `sift scan --jobs 1 --format json` | 3.560 s | 37.2 MB/s |
-| `sift scan --jobs 0 --format json` (parallel) | 1.864 s | 71.1 MB/s (1.91×) |
-| `sift query --level error --format jsonl` (mixed dir) | 3.075 s | 43.1 MB/s over input bytes |
-| Parallel scan peak working set (50 ms sampling) | **27.9 MB** | for 132.5 MiB input / 1M records |
+| `sift scan --jobs 1 --format json` | 3.982 s | 33.3 MB/s |
+| `sift scan --jobs 0 --format json` (parallel) | 2.179 s | 60.8 MB/s (1.64×) |
+| `sift query --level error --format jsonl` (mixed dir) | 3.402 s | 38.9 MB/s over input bytes |
+| Parallel scan peak working set (50 ms sampling) | **29.0 MB** | for 132.5 MiB input / 1M records |
 
 The ~28 MB peak is the bounded-memory claim made concrete (hardening round re-measurement: peak essentially unchanged while throughput rose; see note below):
 cardinality caps (50k keys × 4 workers), 64 KiB buffers and 1 MiB
@@ -4428,6 +4433,21 @@ file per invocation in this comparison because the generated
 mixed-format directory is outside jq's domain; multi-file formats
 are precisely where Sift's normalized model applies and jq does not
 compete.
+
+## Closure reproduction (2026-12-13)
+
+Independent re-run on the same box (**Intel i5-8350U @1.70 GHz, 7.9 GB
+RAM, Windows 11 Pro, rustc 1.100.1 windows-gnu**, release profile as
+above, same generator seed/settings, best-of-3 scripted runs):
+scan seq 33.3 MB/s, parallel 60.8 MB/s, query 38.9 MB/s, **peak WS
+29.0 MB** — memory reproduces tightly; throughput varies ±10–30%
+run-to-run on this shared dev machine (Criterion scan medians this
+run: seq 27.6 MiB/s, par 27.2 MiB/s with wide intervals; microbenches
+stable: JSONL parse 4.58 µs, logfmt 4.60 µs, plain 1.70 µs).
+Treat single-run throughput figures — ours included — as
+machine- and load-dependent; the bounded-memory result is the
+structural claim and it reproduces across every run (27–29 MB at
+132 MiB input; ~6 MB sampled on the 200k high-cardinality file).
 
 ## What was not measured (and why)
 
@@ -11159,6 +11179,20 @@ patterns:
     }
 
     #[test]
+    fn event_cap_enforced_under_size_cap() {
+        // ~100k tiny flow-sequence entries: under the byte cap, over
+        // the event cap — must be rejected by the event limit.
+        let entries = "a,".repeat(100_001);
+        let yaml = format!("sensitive_fields: [{entries}]");
+        assert!(yaml.len() < MAX_POLICY_BYTES);
+        assert!(Redactor::from_yaml_str(&yaml).is_err());
+        // And a comfortably smaller variant still parses (201 entries).
+        let entries = "a,".repeat(200);
+        let yaml = format!("sensitive_fields: [{entries}]");
+        assert!(Redactor::from_yaml_str(&yaml).is_ok());
+    }
+
+    #[test]
     fn aliases_rejected() {
         let yaml = "replacement: &r \"[A]\"\nsensitive_fields: [*r]\n";
         assert!(Redactor::from_yaml_str(yaml).is_err());
@@ -11219,12 +11253,17 @@ pub fn parse_timestamp(raw: &str) -> Option<Timestamp> {
         };
         return ts.ok();
     }
+    // Normalize >9-digit fractional seconds (jiff accepts at most 9;
+    // chrono truncated — restore that parity by truncating, never
+    // rounding, the fraction to nanosecond precision).
+    let normalized = truncate_fraction(s);
+    let s_norm: &str = &normalized;
     // RFC 3339 (covers Z, offsets and fractional seconds).
-    if let Ok(ts) = s.parse::<Timestamp>() {
+    if let Ok(ts) = s_norm.parse::<Timestamp>() {
         return Some(ts);
     }
     // Apache: 10/Oct/2000:13:55:36 -0700
-    if let Some(ts) = strptime_timestamp("%d/%b/%Y:%H:%M:%S %z", s) {
+    if let Some(ts) = strptime_timestamp("%d/%b/%Y:%H:%M:%S %z", s_norm) {
         return Some(ts);
     }
     // Naive formats assumed UTC.
@@ -11235,19 +11274,19 @@ pub fn parse_timestamp(raw: &str) -> Option<Timestamp> {
         "%Y/%m/%d %H:%M:%S%.f",
         "%Y/%m/%d %H:%M:%S",
     ] {
-        if let Some(ts) = strptime_naive_utc(fmt, s) {
+        if let Some(ts) = strptime_naive_utc(fmt, s_norm) {
             return Some(ts);
         }
     }
     // Naive with offset suffix but no colon help: T...%z forms.
     for fmt in ["%Y-%m-%dT%H:%M:%S%.f%z", "%Y-%m-%dT%H:%M:%S%z"] {
-        if let Some(ts) = strptime_timestamp(fmt, s) {
+        if let Some(ts) = strptime_timestamp(fmt, s_norm) {
             return Some(ts);
         }
     }
     // Fractional seconds with a comma decimal separator (some JVM logs).
-    if s.contains(',') {
-        let fixed = s.replace(',', ".");
+    if s_norm.contains(',') {
+        let fixed = truncate_fraction(&s_norm.replace(',', ".")).into_owned();
         if let Some(ts) = strptime_naive_utc("%Y-%m-%d %H:%M:%S%.f", &fixed) {
             return Some(ts);
         }
@@ -11267,6 +11306,30 @@ pub fn parse_timestamp(raw: &str) -> Option<Timestamp> {
         }
     }
     None
+}
+
+/// Truncate a fractional-second run longer than 9 digits to 9
+/// (nanosecond precision), leaving everything else untouched.
+fn truncate_fraction(s: &str) -> std::borrow::Cow<'_, str> {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'.' && i > 0 && bytes[i - 1].is_ascii_digit() {
+            let start = i + 1;
+            let mut j = start;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j - start > 9 {
+                let mut out = String::with_capacity(s.len());
+                out.push_str(&s[..start + 9]);
+                out.push_str(&s[j..]);
+                return std::borrow::Cow::Owned(out);
+            }
+        }
+        i += 1;
+    }
+    std::borrow::Cow::Borrowed(s)
 }
 
 /// Parse with strptime where the format carries an offset (%z);
@@ -11323,6 +11386,34 @@ mod tests {
     fn syslog_current_year() {
         let dt = parse_timestamp("Jan 15 10:30:00").unwrap();
         assert_eq!(dt.strftime("%m-%d %H:%M:%S").to_string(), "01-15 10:30:00");
+    }
+
+    #[test]
+    fn dst_offset_pairs_denote_correct_instants() {
+        // Spring forward 2026-03-08 (US): 02:30 EST(-05) and 03:30 EDT(-04)
+        // are the same instant; fall-back 2026-11-01: the two 01:30s are
+        // one hour apart, EDT first. Offsets are fixed at parse time, so
+        // no civil-time gap/ambiguity can arise.
+        let a = parse_timestamp("2026-03-08T02:30:00-05:00").unwrap();
+        let b = parse_timestamp("2026-03-08T03:30:00-04:00").unwrap();
+        assert_eq!(a, b);
+        let c = parse_timestamp("2026-11-01T01:30:00-04:00").unwrap();
+        let d = parse_timestamp("2026-11-01T01:30:00-05:00").unwrap();
+        assert!(c < d);
+        assert_eq!(d.as_second() - c.as_second(), 3600);
+    }
+
+    #[test]
+    fn leap_second_normalizes_and_long_fractions_truncate() {
+        // jiff: a leap-second :60 is clamped to :59 (documented behavior).
+        let leap = parse_timestamp("2026-01-15T23:59:60Z").unwrap();
+        assert_eq!(leap.strftime("%H:%M:%S").to_string(), "23:59:59");
+        // >9 fractional digits are truncated (not rounded) to nanoseconds.
+        let f = parse_timestamp("2026-01-15T10:30:00.123456789123Z").unwrap();
+        assert_eq!(f.as_millisecond() % 1000, 123);
+        // Pre-epoch and far-future ordering sanity.
+        assert!(parse_timestamp("1969-12-31T23:59:59Z").unwrap().as_second() == -1);
+        assert!(parse_timestamp("2038-01-19T03:14:07Z").unwrap().as_second() == 2_147_483_647);
     }
 
     #[test]
@@ -12251,12 +12342,184 @@ fn invalid_utf8_expansion_is_classified_not_parsed() {
 }
 
 #[test]
+fn corrupt_gzip_crc_and_truncation_are_controlled_errors() {
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
+    let dir = tempfile::tempdir().unwrap();
+    // Valid gzip, then flip bytes in the CRC32/ISIZE trailer.
+    let good = dir.path().join("good.log.gz");
+    {
+        let mut enc = GzEncoder::new(std::fs::File::create(&good).unwrap(), Compression::fast());
+        enc.write_all(b"{\"level\":\"error\",\"message\":\"x\"}\n")
+            .unwrap();
+        enc.finish().unwrap();
+    }
+    let mut bytes = std::fs::read(&good).unwrap();
+    let n = bytes.len();
+    bytes[n - 8] ^= 0xFF; // CRC32 field
+    let bad_crc = dir.path().join("badcrc.log.gz");
+    std::fs::write(&bad_crc, &bytes).unwrap();
+    let (inputs, _) = discover_inputs(&[bad_crc.display().to_string()], false).unwrap();
+    let r = scan_inputs(
+        &inputs,
+        &ScanOptions {
+            jobs: 1,
+            ..Default::default()
+        },
+    );
+    assert!(r.is_err(), "corrupt CRC must error, got {r:?}");
+
+    // Truncated mid-stream.
+    let trunc = dir.path().join("trunc.log.gz");
+    let full = std::fs::read(&good).unwrap();
+    std::fs::write(&trunc, &full[..full.len() / 2]).unwrap();
+    let (inputs, _) = discover_inputs(&[trunc.display().to_string()], false).unwrap();
+    let r = scan_inputs(
+        &inputs,
+        &ScanOptions {
+            jobs: 1,
+            ..Default::default()
+        },
+    );
+    assert!(r.is_err(), "truncated gzip must error, got {r:?}");
+}
+
+#[test]
+fn unicode_filenames_are_scanned() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "日本語ログ.log",
+        "{\"level\":\"info\",\"message\":\"unicode name\"}\n",
+    );
+    let (inputs, _) = discover_inputs(&[dir.path().display().to_string()], false).unwrap();
+    assert_eq!(inputs.len(), 1);
+    let report = scan_inputs(
+        &inputs,
+        &ScanOptions {
+            jobs: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.parsed_records, 1);
+}
+
+#[test]
+fn human_outputs_contain_no_ansi_escapes() {
+    let dir = tempfile::tempdir().unwrap();
+    sample_dir(dir.path());
+    let (inputs, _) = discover_inputs(&[dir.path().display().to_string()], false).unwrap();
+    let report = scan_inputs(&inputs, &ScanOptions::default()).unwrap();
+    let human = sift::output::scan_human(&report);
+    assert!(
+        !human.contains('\u{1b}'),
+        "human scan output must never contain ANSI escapes"
+    );
+    let ev = sift::parsers::parse_plain_line("2026-01-15T10:00:00Z ERROR boom", "a.log", 1);
+    let html = sift::output::bundle_html(&report);
+    assert!(!html.contains('\u{1b}'));
+    assert!(ev.message.contains("boom"));
+}
+
+#[test]
+fn bundle_bytes_are_reproducible() {
+    use sha2::{Digest, Sha256};
+    use std::sync::Arc;
+    let dir = tempfile::tempdir().unwrap();
+    sample_dir(dir.path());
+    let (inputs, _) = discover_inputs(&[dir.path().display().to_string()], false).unwrap();
+    let redactor = Arc::new(sift::Redactor::builtin().unwrap());
+    let hash_tree = |root: &Path| -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(root).unwrap() {
+            let p = entry.unwrap().path();
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            let data = std::fs::read(&p).unwrap();
+            out.push((
+                name,
+                Sha256::digest(&data)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect(),
+            ));
+        }
+        out.sort();
+        out
+    };
+    let mut trees = Vec::new();
+    for _ in 0..2 {
+        // Output must live outside the input tree: sibling tempdir.
+        let holder = tempfile::tempdir().unwrap();
+        let outdir = holder.path().join("bundle");
+        let report = sift::export::create_bundle(
+            &[dir.path().display().to_string()],
+            &inputs,
+            &sift::export::BundleOptions {
+                scan: ScanOptions::default(),
+                output: outdir.clone(),
+                force: false,
+                event_limit: 100,
+            },
+            &redactor,
+        )
+        .unwrap();
+        assert_eq!(report.events_included, 2);
+        trees.push(hash_tree(&outdir));
+        drop(holder);
+    }
+    assert_eq!(
+        trees[0], trees[1],
+        "bundles from identical inputs must be byte-identical"
+    );
+}
+
+#[test]
+fn crafted_manifest_traversal_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("manifest.json"),
+        "{\"format_version\":1,\"files\":[{\"path\":\"../evil.txt\",\"sha256\":\"00\",\"bytes\":1}]}",
+    )
+    .unwrap();
+    let problems = sift::export::verify_bundle(dir.path()).unwrap();
+    assert!(
+        problems.iter().any(|p| p.contains("unsafe")),
+        "expected unsafe-entry problem, got {problems:?}"
+    );
+}
+
+#[test]
+fn pathological_custom_regex_stays_linear() {
+    // (a+)+$ is catastrophic for backtracking engines; the regex crate
+    // is linear-time automata, so this must simply complete.
+    let yaml = "patterns:\n  - name: nested\n    regex: \"(a+)+$\"\n    replacement: \"[X]\"\n";
+    let r = sift::Redactor::from_yaml_str(yaml).unwrap();
+    let input = format!("{}b", "a".repeat(200_000));
+    let (out, _) = r.redact_text(&input);
+    assert_eq!(out.len(), input.len()); // no match at the trailing b; unchanged
+    let (out2, c) = r.redact_text(&"a".repeat(200_000));
+    assert!(c >= 1 && out2.len() < 200_000);
+}
+
+#[test]
+fn duplicate_json_keys_last_wins_documented() {
+    let ev = sift::parsers::parse_json_line(
+        "{\"level\":\"info\",\"level\":\"error\",\"message\":\"x\"}",
+        "f.jsonl",
+        1,
+    )
+    .unwrap();
+    assert_eq!(ev.severity, sift::Severity::Error);
+}
+
+#[test]
 fn high_cardinality_aggregation_stays_bounded() {
     // 200k records, every service/host/trace/request distinct,
     // cap = 1000: distributions and id sets must stay <= cap(+other),
     // counts fold into __other__, overflow is flagged, nothing lost.
     let mut agg = Aggregator::new(1000, 300, 5);
-    let n = 200_000u64;
+    let n = 1_000_000u64;
     for i in 0..n {
         let mut ev = LogEvent::new("hc.log", i + 1, SourceFormat::Jsonl);
         ev.severity = if i % 10 == 0 {

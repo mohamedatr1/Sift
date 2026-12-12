@@ -213,12 +213,184 @@ fn invalid_utf8_expansion_is_classified_not_parsed() {
 }
 
 #[test]
+fn corrupt_gzip_crc_and_truncation_are_controlled_errors() {
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
+    let dir = tempfile::tempdir().unwrap();
+    // Valid gzip, then flip bytes in the CRC32/ISIZE trailer.
+    let good = dir.path().join("good.log.gz");
+    {
+        let mut enc = GzEncoder::new(std::fs::File::create(&good).unwrap(), Compression::fast());
+        enc.write_all(b"{\"level\":\"error\",\"message\":\"x\"}\n")
+            .unwrap();
+        enc.finish().unwrap();
+    }
+    let mut bytes = std::fs::read(&good).unwrap();
+    let n = bytes.len();
+    bytes[n - 8] ^= 0xFF; // CRC32 field
+    let bad_crc = dir.path().join("badcrc.log.gz");
+    std::fs::write(&bad_crc, &bytes).unwrap();
+    let (inputs, _) = discover_inputs(&[bad_crc.display().to_string()], false).unwrap();
+    let r = scan_inputs(
+        &inputs,
+        &ScanOptions {
+            jobs: 1,
+            ..Default::default()
+        },
+    );
+    assert!(r.is_err(), "corrupt CRC must error, got {r:?}");
+
+    // Truncated mid-stream.
+    let trunc = dir.path().join("trunc.log.gz");
+    let full = std::fs::read(&good).unwrap();
+    std::fs::write(&trunc, &full[..full.len() / 2]).unwrap();
+    let (inputs, _) = discover_inputs(&[trunc.display().to_string()], false).unwrap();
+    let r = scan_inputs(
+        &inputs,
+        &ScanOptions {
+            jobs: 1,
+            ..Default::default()
+        },
+    );
+    assert!(r.is_err(), "truncated gzip must error, got {r:?}");
+}
+
+#[test]
+fn unicode_filenames_are_scanned() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "日本語ログ.log",
+        "{\"level\":\"info\",\"message\":\"unicode name\"}\n",
+    );
+    let (inputs, _) = discover_inputs(&[dir.path().display().to_string()], false).unwrap();
+    assert_eq!(inputs.len(), 1);
+    let report = scan_inputs(
+        &inputs,
+        &ScanOptions {
+            jobs: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.parsed_records, 1);
+}
+
+#[test]
+fn human_outputs_contain_no_ansi_escapes() {
+    let dir = tempfile::tempdir().unwrap();
+    sample_dir(dir.path());
+    let (inputs, _) = discover_inputs(&[dir.path().display().to_string()], false).unwrap();
+    let report = scan_inputs(&inputs, &ScanOptions::default()).unwrap();
+    let human = sift::output::scan_human(&report);
+    assert!(
+        !human.contains('\u{1b}'),
+        "human scan output must never contain ANSI escapes"
+    );
+    let ev = sift::parsers::parse_plain_line("2026-01-15T10:00:00Z ERROR boom", "a.log", 1);
+    let html = sift::output::bundle_html(&report);
+    assert!(!html.contains('\u{1b}'));
+    assert!(ev.message.contains("boom"));
+}
+
+#[test]
+fn bundle_bytes_are_reproducible() {
+    use sha2::{Digest, Sha256};
+    use std::sync::Arc;
+    let dir = tempfile::tempdir().unwrap();
+    sample_dir(dir.path());
+    let (inputs, _) = discover_inputs(&[dir.path().display().to_string()], false).unwrap();
+    let redactor = Arc::new(sift::Redactor::builtin().unwrap());
+    let hash_tree = |root: &Path| -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(root).unwrap() {
+            let p = entry.unwrap().path();
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            let data = std::fs::read(&p).unwrap();
+            out.push((
+                name,
+                Sha256::digest(&data)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect(),
+            ));
+        }
+        out.sort();
+        out
+    };
+    let mut trees = Vec::new();
+    for _ in 0..2 {
+        // Output must live outside the input tree: sibling tempdir.
+        let holder = tempfile::tempdir().unwrap();
+        let outdir = holder.path().join("bundle");
+        let report = sift::export::create_bundle(
+            &[dir.path().display().to_string()],
+            &inputs,
+            &sift::export::BundleOptions {
+                scan: ScanOptions::default(),
+                output: outdir.clone(),
+                force: false,
+                event_limit: 100,
+            },
+            &redactor,
+        )
+        .unwrap();
+        assert_eq!(report.events_included, 2);
+        trees.push(hash_tree(&outdir));
+        drop(holder);
+    }
+    assert_eq!(
+        trees[0], trees[1],
+        "bundles from identical inputs must be byte-identical"
+    );
+}
+
+#[test]
+fn crafted_manifest_traversal_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("manifest.json"),
+        "{\"format_version\":1,\"files\":[{\"path\":\"../evil.txt\",\"sha256\":\"00\",\"bytes\":1}]}",
+    )
+    .unwrap();
+    let problems = sift::export::verify_bundle(dir.path()).unwrap();
+    assert!(
+        problems.iter().any(|p| p.contains("unsafe")),
+        "expected unsafe-entry problem, got {problems:?}"
+    );
+}
+
+#[test]
+fn pathological_custom_regex_stays_linear() {
+    // (a+)+$ is catastrophic for backtracking engines; the regex crate
+    // is linear-time automata, so this must simply complete.
+    let yaml = "patterns:\n  - name: nested\n    regex: \"(a+)+$\"\n    replacement: \"[X]\"\n";
+    let r = sift::Redactor::from_yaml_str(yaml).unwrap();
+    let input = format!("{}b", "a".repeat(200_000));
+    let (out, _) = r.redact_text(&input);
+    assert_eq!(out.len(), input.len()); // no match at the trailing b; unchanged
+    let (out2, c) = r.redact_text(&"a".repeat(200_000));
+    assert!(c >= 1 && out2.len() < 200_000);
+}
+
+#[test]
+fn duplicate_json_keys_last_wins_documented() {
+    let ev = sift::parsers::parse_json_line(
+        "{\"level\":\"info\",\"level\":\"error\",\"message\":\"x\"}",
+        "f.jsonl",
+        1,
+    )
+    .unwrap();
+    assert_eq!(ev.severity, sift::Severity::Error);
+}
+
+#[test]
 fn high_cardinality_aggregation_stays_bounded() {
     // 200k records, every service/host/trace/request distinct,
     // cap = 1000: distributions and id sets must stay <= cap(+other),
     // counts fold into __other__, overflow is flagged, nothing lost.
     let mut agg = Aggregator::new(1000, 300, 5);
-    let n = 200_000u64;
+    let n = 1_000_000u64;
     for i in 0..n {
         let mut ev = LogEvent::new("hc.log", i + 1, SourceFormat::Jsonl);
         ev.severity = if i % 10 == 0 {

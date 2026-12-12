@@ -1,109 +1,46 @@
-# Sift — Final Audit (pre-hardening baseline, 2026-12-12)
+# Sift — Final Closure Audit (2026-12-12, independent re-verification)
 
-Scope: complete source, manifests, lockfile, transitive deps, parsers,
-aggregation, pipeline, redaction, correlation, export, CLI, scripts,
-benchmarks, tests, fuzz targets, CI, docs. Baseline commit: `d1055db`
-(+ generator scripts). This audit was written **before** hardening
-changes; fixes are tracked in FINAL_RELEASE_REPORT.md.
+Supersedes the pre-hardening FINAL_AUDIT.md (preserved in git history at
+`d1055db`). Method: re-inspect current tree + execute probes; no prior
+report treated as proof. Baseline: HEAD `82952fe`, tree clean,
+`cargo audit` exit 0 (145 crates), `cargo deny check` ok.
 
-## Dependency state (cargo tree --depth 1, cargo audit)
+## Findings register (closure round)
 
-Direct deps: chrono 0.4.46, clap 4.6, clap_complete 4.6, csv 1.4,
-flate2 1.1, memchr 2.8, rayon 1.12, regex 1.13, serde 1.0, serde_json
-1.0, serde_yaml 0.9.34+deprecated, sha2 0.11, thiserror 2, tracing,
-tracing-subscriber. Dev: criterion 0.7, proptest 1.11, tempfile 3.27.
+| ID | Severity | Component | Issue | Verification method |
+|---|---|---|---|---|
+| C-1 | medium | timestamps (jiff) | DST-boundary offsets, leap seconds, >9-digit fractions unverified | probe tests: same-instant via EST/EDT offsets must compare equal; leap-second and fraction behavior documented either way |
+| C-2 | medium | YAML decoder | Event-count cap (100k) implemented but untested at the boundary | test: >100k-event policy rejected; just-under accepted |
+| C-3 | medium | gzip reader | CRC-corrupt trailer and mid-stream truncation behavior unverified | tests: both must be controlled `CorruptInput`, no panic, no partial counts presented as success |
+| C-4 | medium | discovery/paths | Unicode filenames on Windows unverified | test: scan dir containing `日本語.log` |
+| C-5 | low | outputs | "Never emits ANSI" claim untested | test: human outputs contain no ESC byte |
+| C-6 | medium | bundle export | Byte-reproducibility of two bundles from identical inputs untested | test: build twice, compare every file's SHA-256 |
+| C-7 | medium | bundle verify | Manifest path-traversal entries (`../x`) — code rejects, untested | test: crafted manifest → unsafe-entry problem reported |
+| C-8 | medium | redaction | Pathological custom regex (`(a+)+$`) resource behavior untested | test: completes quickly (linear engine) on 200k-char input |
+| C-9 | medium | aggregation | High-cardinality proof at 200k; brief asks millions-scale | extend unit test to 1M distinct-everything records; E2E sampled RSS |
+| C-10 | low | JSONL parser | Duplicate JSON keys: behavior (serde last-wins) undocumented | test + FORMAT_SPEC note |
+| C-11 | low | plain parser | Severity search is bound to first 160 chars — undocumented bound | FORMAT_SPEC note |
+| C-12 | medium | CI gates | Gate *failure* behavior (deny/audit actually failing CI) never demonstrated | local negative test: deliberately broken deny config must exit non-zero; workflow inspected for `continue-on-error` |
+| C-13 | medium | benchmarks | Published numbers are historical; reproduce on current code + record CPU/RAM/OS | rerun criterion + scripted 1M; record environment in PERFORMANCE.md |
+| C-14 | medium | clean install | Release binary never run in a stripped environment | download v0.2.x asset, run with cleared env against generated data |
+| C-15 | low | files changing mid-read / Ctrl-C | Inherent streaming/OS semantics; must be documented, not claimed | docs in FINAL_RELEASE_REPORT limitations |
 
-`cargo audit` (1641 advisories): **0 vulnerabilities**, 2 warnings:
+## Confirmed-clean areas (re-verified this round)
 
-| Advisory | Crate | Class | Root cause |
-|---|---|---|---|
-| RUSTSEC-2026-0543 | chrono | unmaintained (all versions, no fix) | maintainer soft-deprecated chrono, recommends **jiff** (or `time`) |
-| RUSTSEC-2024-0449 | unsafe-libyaml | unmaintained | c2rust transpilation of libyaml, pulled by deprecated `serde_yaml` (archived Mar 2024) |
+- chrono / serde_yaml / unsafe-libyaml absent from graph
+  (`cargo tree -i` ×3); audit + deny clean, zero exceptions.
+- Bounded structures inventory: see FINAL_RELEASE_REPORT.md §4 table
+  (re-audited in code this round: severity/format enum-bounded by
+  construction; span IDs never stored; attribute keys are per-record
+  only and bounded by the record cap).
+- Sequential ≡ parallel, buffer-size and input-order invariance:
+  hardening tests (re-run this round).
+- Redaction: sources unchanged (hash-verified), temp+rename
+  publication, overlap/overwrite refusals, tamper-evident bundles.
 
-Researched replacements (crates.io, 2026-12-12):
+## Exit criteria for this closure
 
-- **jiff 1.1.1** — MSRV **1.85** ✔, maintained by BurntSushi, pure Rust,
-  named successor to chrono. `time` 0.3.55 needs Rust 1.88 ✘.
-- YAML: `serde-saphyr` (safe, maintained) needs Rust **1.89** ✘;
-  `yaml_serde` still sits on c2rust unsafe libyaml ✘ (moves the problem);
-  `serde_yml` 0.0.13 is itself a deprecated shim over `noyalib` (1.89 ✘);
-  `oneyaml` 1.2 (MSRV 1.85) is new; **`yaml-rust2` 0.13.2 (MSRV 1.85 ✔,
-  pure-Rust YAML 1.2 parser, actively released)** — chosen, with a strict
-  hand-written policy decoder (the only serde-YAML consumer is one typed
-  policy struct, so manual decoding is small and auditable).
-
-## Memory-bound audit (pre-hardening)
-
-| Structure | Bound | Verdict |
-|---|---|---|
-| Read buffer / record size | `--buffer-size` / `--max-record-bytes` ✔ | bounded |
-| Top-error keys, distinct trace/request ids, incident buckets | `--max-cardinality` + overflow flag ✔ | bounded |
-| Query retention + context ring | `--limit`/`--context` ✔ | bounded |
-| Diagnostics samples | hard cap 50 ✔ | bounded |
-| Bundle exported events | `--event-limit` ✔ | bounded |
-| Per-event fields map | bounded by record bytes; values capped 4096 chars ✔-ish | field *count* per record bounded by record size; acceptable, document |
-| **Service distribution (BTreeMap)** | **none — grows with distinct service names** | **FINDING M-1** |
-| **Host distribution (BTreeMap)** | **none — grows with distinct host names** | **FINDING M-2** |
-| Severity distribution | keys are 8 enum variants | inherently bounded ✔ |
-| Format distribution | keys are 3 enum variants | inherently bounded ✔ |
-| Span IDs | never stored | ✔ |
-| FileStats list | grows with input file count (operator-supplied list, not content) | document |
-| Redaction stats | scalar counters ✔ | bounded |
-| Regex automata | size-capped at compile ✔ | bounded |
-| serde_json nesting | serde_json default recursion limit (128) → malformed ✔ (needs explicit test) | verify |
-
-## Parser / pipeline audit notes
-
-- JSONL: serde_json Value parse; non-object → malformed; field values
-  truncated at 4096 chars with `_sift_truncated` marker. Deep nesting
-  behavior relies on serde_json's recursion guard — add explicit test.
-- logfmt: hand-written O(n) scanner; char-Vec allocation per line is
-  O(line length) ✔.
-- Plain: heuristic timestamp/severity; scan head bounded to 160 chars.
-- Framing: chunked reader never accumulates > max-record; multiline
-  continuation respects cap. Invalid UTF-8 → counted malformed.
-- gzip: magic-byte detection, streaming decode; corrupt stream aborts
-  scan with controlled `CorruptInput` (fail-fast, documented).
-- Determinism: discovery sorted ✔, distributions BTree ✔, top-errors
-  sorted ✔, incidents sorted ✔, correlate sorted ✔. Parallel merge in
-  input order ✔. **Not yet tested:** buffer-size invariance, input
-  order permutation invariance (add tests).
-- Ctrl-C: default OS termination; temp+rename publication means no
-  output corruption; no graceful-drain handler (document).
-
-## Redaction audit notes
-
-- Detectors run on message/fields/error_type; field-name rules first.
-- Existing tests cover bearer/assignments/query-params/known-formats/
-  email/nested JSON/logfmt/plain/custom YAML. Gaps to close:
-  duplicate YAML keys silently last-wins (serde_yaml), no policy size
-  limit, no nesting limit — all addressed by the yaml-rust2 decoder.
-- Export paths all go through temp-file + rename; overlap/overwrite
-  preflight ✔; bundle checksums verified + tamper test ✔.
-
-## CI / release audit notes
-
-- `cargo audit` step is `continue-on-error: true` in ci.yml — a
-  security gate that cannot fail the build is not a gate. **FINDING C-1.**
-- No license/ban/source policy (`cargo deny` absent). **FINDING C-2.**
-- Builds not run with `--locked` in CI (lockfile drift invisible). **C-3.**
-- Coverage gate exists (75% lines, measured 80.06%) ✔; MSRV job ✔;
-  cross-target checks ✔; fuzz job (120 s × targets) ✔ — expand targets.
-
-## Findings register (to fix in this round)
-
-| ID | Severity | Finding |
-|---|---|---|
-| D-1 | high (supply chain) | chrono unmaintained (2026-0543) → migrate to jiff |
-| D-2 | high (supply chain) | serde_yaml + unsafe-libyaml unmaintained (2024-0449) → yaml-rust2 + strict decoder w/ dup-key & size/depth limits |
-| D-3 | medium | no license/ban/source policy → cargo-deny config + CI gate; audit continue-on-error removed |
-| M-1/M-2 | high (memory) | service/host distributions unbounded → bounded folding into `__other__` + overflow flag + tests + adversarial E2E |
-| M-3 | medium | JSON deep-nesting / huge field counts untested → add tests |
-| T-1 | medium | determinism under buffer-size/input-order variation untested → add tests |
-| F-1 | medium | fuzz targets miss framing + bundle manifest parsing → add targets + CI matrix entries |
-| R-1 | medium | duplicate YAML keys silently accepted → reject (decoder) |
-| C-1..C-3 | medium | CI security gate can't fail; no deny; no --locked → fix |
-
-Baseline verified state entering this round: 65 tests pass, E2E battery
-33/33, CI+Fuzz green on `d1055db`, release v0.1.0 published (checksums
-verified), coverage 80.06%.
+All C-items either fixed with regression tests or explicitly
+classified PARTIALLY VERIFIED / BLOCKED with reasons in
+FINAL_RELEASE_REPORT.md. Version bump + tagged release with
+verified assets; `all_project_sift.md` regenerated.

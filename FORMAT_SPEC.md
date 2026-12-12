@@ -21,7 +21,8 @@ is a malformed record. Core-field aliases (first non-empty wins):
 
 All other fields are preserved in `fields` as strings (numbers/bools
 stringified, objects/arrays compact-JSON serialized), each capped at
-4096 chars; truncation sets `_sift_truncated: "true"`.
+4096 chars; truncation sets `_sift_truncated: "true"`. Duplicate keys
+within one JSON object: last value wins (serde_json semantics, tested).
 
 ### 1.2 logfmt
 
@@ -40,7 +41,8 @@ Heuristic, documented, never fails structurally:
   `Jan 15 10:30:00` (year = current UTC year), bracketed `[<ts>]`, or a
   ≥10-digit epoch integer. Bare short integers are *not* timestamps.
 - Severity: first token (splitting on non-alphanumeric/underscore) in
-  the message head that normalizes to a known level.
+  the first 160 chars of the message head that normalizes to a known
+  level (bounded scan; tokens deeper in the line are not considered).
 - Service: bracketed `[name]` immediately after the timestamp.
 - Message: remainder after the timestamp prefix (whole line if none).
   Nothing else is stripped.

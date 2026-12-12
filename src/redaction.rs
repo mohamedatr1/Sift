@@ -992,6 +992,20 @@ patterns:
     }
 
     #[test]
+    fn event_cap_enforced_under_size_cap() {
+        // ~100k tiny flow-sequence entries: under the byte cap, over
+        // the event cap — must be rejected by the event limit.
+        let entries = "a,".repeat(100_001);
+        let yaml = format!("sensitive_fields: [{entries}]");
+        assert!(yaml.len() < MAX_POLICY_BYTES);
+        assert!(Redactor::from_yaml_str(&yaml).is_err());
+        // And a comfortably smaller variant still parses (201 entries).
+        let entries = "a,".repeat(200);
+        let yaml = format!("sensitive_fields: [{entries}]");
+        assert!(Redactor::from_yaml_str(&yaml).is_ok());
+    }
+
+    #[test]
     fn aliases_rejected() {
         let yaml = "replacement: &r \"[A]\"\nsensitive_fields: [*r]\n";
         assert!(Redactor::from_yaml_str(yaml).is_err());

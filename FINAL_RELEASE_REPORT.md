@@ -213,3 +213,49 @@ on violations ✔ Windows+Linux+MSRV ✔ full tests ✔ benchmarks current ✔
 docs match implementation ✔. No universal secret-detection claim is
 made anywhere; no memory figure is claimed beyond configured caps
 plus measured runtime overhead.
+
+## 13. Closure round addendum (2026-12-13, v0.2.1)
+
+Independent re-verification (FINAL_AUDIT.md rewritten for this round;
+prior reports treated as unproven). Dispositions:
+
+- **C-1 timestamps (VERIFIED):** DST pair instants equal/ordered
+  correctly; leap second `:60` → `:59` (jiff-documented); >9-digit
+  fractions now **truncated** to ns (parity fix this round);
+  pre-epoch/far-future ordering sane; jiff range limit at the
+  year-9999 extreme documented (raw string preserved, record counted).
+- **C-2 YAML event cap (VERIFIED):** boundary test — 100 001-entry
+  flow sequence (under byte cap) rejected by event cap.
+- **C-3 gzip (VERIFIED):** CRC-corrupt trailer and mid-stream
+  truncation both abort with controlled errors (tests).
+- **C-4 unicode filenames (VERIFIED):** `日本語ログ.log` scanned.
+- **C-5 no ANSI (VERIFIED):** human/HTML outputs contain no ESC.
+- **C-6 bundle reproducibility (VERIFIED):** two bundles from identical
+  inputs are byte-identical (every file hashed and compared).
+- **C-7 manifest traversal (VERIFIED):** `../evil.txt` entry reported unsafe.
+- **C-8 pathological regex (VERIFIED):** `(a+)+$` on 200k chars completes
+  (linear-time engine).
+- **C-9 high-cardinality at scale (VERIFIED):** unit test extended to
+  1M fully-distinct records (cap 1000: ≤1001 keys, folded sums exact);
+  E2E sampled peak ~6 MB on the 200k file; 2M-record battery peak 52 MB.
+- **C-10/C-11 docs (VERIFIED):** duplicate-JSON-key semantics and the
+  160-char plain-severity head bound documented + tested.
+- **C-12 gate failure behavior (VERIFIED locally):** a deny config
+  excluding MIT exits 4 with "licenses FAILED" — the gate bites;
+  workflows contain no `continue-on-error` on security steps (grep-verified).
+- **C-13 benchmarks reproduced (VERIFIED):** scripted 1M re-run
+  (seq 33.3 / par 60.8 MB/s, peak 29.0 MB) and Criterion re-run on
+  i5-8350U / 7.9 GB / Win11 Pro / rustc 1.100.1; variance honestly
+  noted in PERFORMANCE.md. No regression hidden.
+- **C-14 clean-environment install (VERIFIED):** release binary in an
+  isolated directory ran doctor/scan/bundle/verify with a stripped
+  environment (system PATH only) — exit 0 throughout.
+- **C-15 inherent limits (documented):** files changing mid-read are
+  processed as-streamed (no snapshot claim); Ctrl-C uses default OS
+  termination (temp+rename prevents corruption); local MSVC execution
+  evidence remains hosted-runner based.
+
+**Release decision (closure): GO for v0.2.1** — patch release with the
+fraction-truncation fix and full re-verification (90 tests). Run IDs
+and asset verification for this tag are recorded in
+VERIFICATION_REPORT.md's addendum after the runs complete.
