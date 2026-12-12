@@ -33,7 +33,7 @@ jobs:
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Install cargo-sbom
-        uses: taiki-e/install-action@cargo-sbom
+        run: cargo install cargo-sbom --locked
 
       - name: Stage artifact + SBOM + checksums
         shell: bash
