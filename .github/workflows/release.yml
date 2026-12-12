@@ -41,8 +41,10 @@ jobs:
           mkdir -p dist
           cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" "dist/sift-${{ matrix.target }}${{ matrix.binary == 'sift.exe' && '.exe' || '' }}"
           cargo sbom --output-format cyclone_dx_json_1_6 > "dist/sbom-${{ matrix.target }}.cdx.json"
-          cd dist && (sha256sum sift-* sbom-*.cdx.json > SHA256SUMS.txt || shasum -a 256 sift-* sbom-*.cdx.json > SHA256SUMS.txt)
-          cat SHA256SUMS.txt
+          # Per-target checksum file: parallel matrix jobs must not race
+          # on a single SHA256SUMS.txt (verified defect in v0.1.0-rc1).
+          cd dist && (sha256sum sift-* sbom-*.cdx.json > "SHA256SUMS-${{ matrix.target }}.txt" || shasum -a 256 sift-* sbom-*.cdx.json > "SHA256SUMS-${{ matrix.target }}.txt")
+          cat "SHA256SUMS-${{ matrix.target }}.txt"
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v3

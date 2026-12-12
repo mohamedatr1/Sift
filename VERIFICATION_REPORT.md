@@ -2,7 +2,7 @@
 
 **Repository:** https://github.com/mohamedatr1/Sift
 **Date:** 2026-12-12
-**Commits verified:** `60b047d` (first push) → `1f57611` (fuzz LTO fix) → final report commit
+**Commits verified:** `60b047d` (first push) → `1f57611` (fuzz LTO fix) → `9ffe493` (first report) → `f396838` (enterprise round) → `ae382b7` → `00250cf` (tag `v0.1.0`) → final docs commit
 **Machine (local evidence):** Windows 11, 8 cores, 8 GB RAM, rustc 1.100.1 stable
 (`x86_64-pc-windows-gnu`, MinGW-w64 GCC 16.2) + nightly 1.102 for fuzz tooling.
 **Hosted evidence:** GitHub Actions `windows-latest` (MSVC) + `ubuntu-latest` (Linux).
@@ -29,6 +29,14 @@
 | Bundle integrity/tamper-evidence | **VERIFIED** | E2E checks + CLI tests |
 | `cargo audit` | **VERIFIED** | exit 0, 0 vulnerabilities, 2 accepted unmaintained warnings |
 | GitHub push + Actions services | **VERIFIED** | runs 48980630887 (CI success), 48982435964 (Fuzz) |
+| MSRV 1.85 build+test | **VERIFIED** | local `cargo +1.85.0 check --all-targets` + CI `MSRV 1.85 / test` job success |
+| Cross-target checks (aarch64-linux, x86_64/aarch64-darwin) | **VERIFIED** | local checks + CI `cross-check` jobs success |
+| Coverage | **VERIFIED** | CI `coverage` job: **80.06% lines** (3722 lines), gated `--fail-under-lines 75`; lcov artifact uploaded |
+| Release v0.1.0 published | **VERIFIED** | Tag `v0.1.0` → Release workflow: Windows+Linux binaries, SHA256SUMS, CycloneDX SBOMs (assets verified via API) |
+| Dependabot PRs | **VERIFIED** | #1/#2/#3/#4 merged (green); #5 criterion 0.7 superseded by direct commit with `std::hint::black_box` fix |
+| Repo metadata (description/topics) | **VERIFIED** | set via API |
+| Branch protection | **OWNER ACTION** | API returns 403: requires GitHub Pro or a public repo (verified) |
+| Private vulnerability reporting | **OWNER ACTION** | no API surface exists in this GitHub version (verified via schema introspection); one toggle in repo Settings → Security |
 
 ## 1. Build & quality gates
 
@@ -206,6 +214,53 @@ powershell -ExecutionPolicy Bypass -File scripts/benchmark.ps1    # perf + rg/jq
 ./target/release/sift bundle examples/sample/ --policy examples/privacy.yaml --output /tmp/incident
 ./target/release/sift verify-bundle /tmp/incident
 ```
+
+## 12. Enterprise round (second pass, 2026-12-12)
+
+An explicit gap audit ("is it production-ready / enterprise / 100%?")
+found and closed:
+
+1. **No published release** → tagged `v0.1.0`; Release workflow now
+   builds Windows-MSVC + Linux binaries, CycloneDX SBOM
+   (`cargo-sbom`, verified locally: 103 components), and
+   `SHA256SUMS.txt`. First attempt failed (`taiki-e/install-action`
+   has no `cargo-sbom` ref — verified in job log); switched to
+   `cargo install cargo-sbom --locked`. Release deleted and recreated
+   from the final tag commit; all 5 assets verified via API.
+2. **MSRV never built** → installed Rust 1.85.0 locally:
+   `cargo +1.85.0 check --all-targets` ✔; CI `MSRV 1.85 / test` job ✔.
+3. **No coverage** → `cargo-llvm-cov` in CI: **80.06% lines / 78.97%
+   functions** (run on `f396838`); gate `--fail-under-lines 75` now
+   enforced. Local windows-gnu coverage is impossible
+   (`profiler_builtins` missing — verified error), hence CI-side.
+   Weakest files: `output.rs` 49.7% lines, `filter.rs` 63.6%.
+4. **No SBOM** → see (1).
+5. **Broken rustdoc link + placeholder docs URL** → fixed;
+   `cargo doc` clean under `-D warnings`; real repo URLs set.
+6. **Open Dependabot PRs** → #1 (action-gh-release v3), #2
+   (checkout v7), #3 (upload-artifact v7), #4 (sha2 0.11) merged
+   after green CI; #5 (criterion 0.7) was red
+   (`criterion::black_box` deprecated → error under `-D warnings`):
+   fixed via `std::hint::black_box`, landed directly, PR closed as
+   superseded. (Criterion 0.8 needs Rust 1.86 > MSRV, correctly not taken.)
+7. **Workflow YAML startup failure** caught by CI on `ae382b7`
+   (unquoted `: ` in a step name) → quoted, all workflows
+   `<pyyaml>`-validated locally, fixed in `00250cf`.
+8. **Release-profile tests** run locally: 65/65 ✔.
+9. **Repo metadata** (description, homepage, topics) set via API;
+   `.gitattributes` LF normalization added.
+
+**Remaining owner actions (cannot be automated with current credentials):**
+
+- **Branch protection:** GitHub returns 403 — requires GitHub Pro or
+  making the repo public. One settings toggle by the owner.
+- **Private vulnerability reporting:** no REST/GraphQL surface exists
+  in this GitHub version (verified via schema introspection);
+  enable in Settings → Security & analysis.
+- **crates.io publication:** needs the owner's crates.io token (and
+  confirms the `sift` name is available); `cargo publish` then works.
+- **Artifact signing:** releases carry SHA-256 checksums + SBOMs but
+  are not code-signed; adopt cosign/minisign with owner-held keys.
 
 ## Sign-off vs. definition of done
 

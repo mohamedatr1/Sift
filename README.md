@@ -83,10 +83,11 @@ a reproducible command.
 
 ## Installing
 
-**Prebuilt binaries** (Windows MSVC + Linux x86_64, with SHA-256
-checksums and an SBOM) are attached to each
+**Prebuilt binaries** (Windows MSVC + Linux x86_64, with per-target
+SHA-256 checksum files and CycloneDX SBOMs) are attached to each
 [GitHub Release](https://github.com/mohamedatr1/Sift/releases): verify
-with `sha256sum -c SHA256SUMS.txt`, then put the binary on your PATH.
+with `sha256sum -c SHA256SUMS-<target>.txt`, then put the binary on
+your PATH.
 
 **From source** (Windows x86_64, Linux x86_64; macOS where practical):
 
