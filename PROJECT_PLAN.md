@@ -17,14 +17,14 @@ downloaded to `D:\tools` for the comparison runs in PERFORMANCE.md.
 | 1. Audit & docs skeleton | Env audit, this plan, arch/security/test docs | VERIFIED | Docs in repo; git history |
 | 2. Core model | Normalized `LogEvent`, severity/timestamp normalization | VERIFIED | Unit tests (41 lib tests) |
 | 3. Streaming readers & parsers | JSONL/logfmt/plain, gzip magic detection, invalid-UTF-8 & over-long handling, multiline framing | VERIFIED | Parser tests + pipeline tests |
-| 4. Filtering & aggregation | Composable filters, distributions, bounded top-K, distinct-id caps, diagnostics samples | VERIFIED | Filter/aggregate tests |
+| 4. Filtering & aggregation | Composable filters, all distributions caps-bounded (`__other__` folding), bounded top-K, distinct-id caps, diagnostics samples | VERIFIED | Filter/aggregate + hardening tests |
 | 5. Parallel processing | Per-file workers in bounded rayon pool, deterministic merge | VERIFIED (Windows/GNU) | `parallel_equals_sequential` test + benchmarks |
 | 6. Correlation & incidents | Trace/request/span correlation with bounded context; candidate incident windows | VERIFIED | CLI tests |
 | 7. Redaction & safe exports | YAML policy, built-in detectors, atomic writes, overlap/overwrite guards, symlinks skipped by default | VERIFIED | Redaction + CLI tests (incl. source-hash unchanged) |
 | 8. CLI & reports | scan/query/correlate/incidents/redact/bundle/verify-bundle/doctor/version; human/JSON/JSONL/CSV; standalone HTML report | VERIFIED | CLI end-to-end tests |
 | 9. Performance | Criterion benches, generated datasets, seq-vs-parallel, rg/jq comparisons, memory sampling | VERIFIED | PERFORMANCE.md (measured numbers only) |
-| 10. Testing | Unit, integration, property (proptest), deterministic fuzz-smoke; cargo-fuzz targets | VERIFIED (65 tests + 33-check E2E battery `scripts/verify-e2e.ps1`); libFuzzer executes in CI (`.github/workflows/fuzz.yml`) — local ASan on windows-gnu verified unsupported | `cargo test`; `scripts/verify-e2e.ps1` 33/33; see TESTING.md / VERIFICATION_REPORT.md |
-| 11. Cross-platform & release | CI (fmt/clippy/test/build on Windows+Linux), release workflow with checksums | VERIFIED compile for linux-gnu + windows-msvc targets locally (`cargo check --target … --all-targets`); full test execution on Windows-MSVC + Linux via GitHub-hosted runners (no Docker needed) | .github/workflows/; VERIFICATION_REPORT.md |
+| 10. Testing | Unit, integration, property (proptest), hardened determinism/abuse tests, deterministic fuzz-smoke; 5 cargo-fuzz targets | VERIFIED (79 tests + 37-check E2E battery `scripts/verify-e2e.ps1`); libFuzzer executes in CI (`.github/workflows/fuzz.yml`, 5 targets incl. framing + manifest_parse) — local ASan on windows-gnu verified unsupported | `cargo test`; `scripts/verify-e2e.ps1` 37/37; see TESTING.md / FINAL_RELEASE_REPORT.md |
+| 11. Cross-platform & release | CI (fmt/clippy/test/release/audit/deny/MSRV/cross/coverage on Windows+Linux), release workflow with SBOM + per-target checksums | VERIFIED: compile for linux-gnu + windows-msvc + aarch64/darwin targets locally; MSRV 1.85 built locally; full execution on GitHub-hosted runners (no Docker); v0.2.0 published with checksum-verified assets | .github/workflows/; VERIFICATION_REPORT.md + FINAL_RELEASE_REPORT.md |
 
 ## Definition-of-done checklist (honest)
 
@@ -40,4 +40,5 @@ downloaded to `D:\tools` for the comparison runs in PERFORMANCE.md.
 - [x] Security review written (SECURITY.md / THREAT_MODEL.md); no unsafe code
 - [x] cargo-fuzz targets execute in CI on Linux/nightly (local windows-gnu ASan verified unsupported; windows-msvc needs admin for VS Build Tools on this box)
 - [x] Linux + MSVC: cross-checks pass locally; full builds/tests run on GitHub-hosted runners via CI (see VERIFICATION_REPORT.md for run evidence)
-- [x] cargo-audit run (exit 0; no vulnerabilities; 2 accepted unmaintained-dependency warnings — see SECURITY.md)
+- [x] cargo-audit + cargo-deny clean (exit 0; **zero** vulnerabilities, **zero** unmaintained, zero exceptions — chrono→jiff and serde_yaml→yaml-rust2 migrations; gates are required CI steps)
+- [x] Hardening round: every content-driven collection bounded (service/host fold to `__other__`), strict YAML policy decoding, MSRV + coverage gates, v0.2.0 released (see FINAL_RELEASE_REPORT.md)

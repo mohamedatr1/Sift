@@ -53,7 +53,7 @@ Initial complete implementation.
   (bash/zsh/fish/powershell/elvish) via clap_complete.
 - `.github/workflows/fuzz.yml` — libFuzzer runs on Linux/nightly CI
   (120 s per target on push/dispatch).
-- `scripts/verify-e2e.ps1` — 33-check real-data end-to-end battery
+- `scripts/verify-e2e.ps1` — 37-check real-data end-to-end battery
   (2M-record mixed dataset, gzip, 500-file corpus, chaos inputs,
   invariant assertions); see VERIFICATION_REPORT.md.
 - `CONTRIBUTING.md`, Dependabot config.

@@ -278,3 +278,35 @@ CLI documented ✔ · Security review ✔ · Fuzz executed in CI ✔ (see §4/§
 Benchmarks measured + limits documented ✔ · Windows+Linux verified ✔
 (hosted) · CI green ✔. No throughput or coverage figure in this
 repository is invented.
+
+---
+
+## Addendum — hardening round (v0.2.0, supersedes counts above)
+
+Full detail: [FINAL_RELEASE_REPORT.md](FINAL_RELEASE_REPORT.md)
+(pre-change findings: [FINAL_AUDIT.md](FINAL_AUDIT.md)).
+
+- **Tests:** 79 passing (50 unit + 15 CLI + 6 property + 3 fuzz-smoke
+  + 5 hardening). E2E battery extended to **37 checks** (adds
+  adversarial high-cardinality: 200k distinct-everything records →
+  ≤1001 distribution keys, totals preserved, sampled peak 5.7 MB).
+- **Dependencies:** chrono → **jiff**, serde_yaml/unsafe-libyaml →
+  **yaml-rust2** (strict bounded decoder). `cargo audit` and
+  `cargo deny check` are now **completely clean with zero exceptions**
+  and are required CI/release gates (no `continue-on-error`).
+- **Memory:** every content-driven collection bounded — service/host
+  distributions fold overflow into `__other__` (see §12 of the final
+  report for the full table).
+- **Coverage:** 80.06% lines measured in CI, gated ≥75%.
+- **MSRV 1.85** and cross-targets (aarch64-linux, x86_64/aarch64-darwin)
+  verified locally and in CI.
+- **Fuzzing:** 5 targets in CI; the new `framing` target caught a
+  lossy-expansion invariant subtlety (product correct, bound ≤3× cap;
+  regression test added with the exact crash bytes).
+- **Release:** v0.2.0 published (tag @ `0d3697f`) — binaries, SBOMs,
+  per-target checksums; both binaries re-downloaded and SHA-256
+  verified locally. CI/Fuzz green on the final docs commit as well.
+- **Benchmarks:** re-measured post-migration, no regression (details
+  in PERFORMANCE.md).
+
+The four owner actions in §12 above remain the only outstanding items.

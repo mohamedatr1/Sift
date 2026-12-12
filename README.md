@@ -46,7 +46,7 @@ sift completions bash > /usr/local/share/bash-completion/completions/sift
 ```
 
 Full verification evidence lives in [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md);
-`scripts/verify-e2e.ps1` reruns the 33-check real-data battery locally.
+`scripts/verify-e2e.ps1` reruns the 37-check real-data battery locally.
 
 Commands accept files, directories (walked recursively, sorted),
 multiple paths, gzip files (detected by magic bytes), and stdin via `-`.
