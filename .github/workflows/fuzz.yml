@@ -22,7 +22,7 @@ jobs:
       matrix:
         target: [parse_record, redact_text, parsing_and_filtering]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install nightly Rust
         uses: dtolnay/rust-toolchain@nightly
