@@ -17,7 +17,15 @@ fuzz_target!(|data: &[u8]| {
             Ok(Some(rec)) => {
                 count += 1;
                 if !rec.too_long {
-                    debug_assert!(rec.text.len() <= max_rec);
+                    if rec.invalid_utf8 {
+                        // Lossy UTF-8 conversion expands each invalid byte
+                        // to the 3-byte U+FFFD: raw-byte cap still bounds
+                        // the result (<= 3x). Such records are classified
+                        // malformed and never parsed (found by fuzzing).
+                        debug_assert!(rec.text.len() <= 3 * max_rec);
+                    } else {
+                        debug_assert!(rec.text.len() <= max_rec);
+                    }
                 }
                 if count > 100_000 {
                     break;

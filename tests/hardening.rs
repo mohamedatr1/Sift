@@ -173,6 +173,46 @@ fn excessive_fields_and_huge_values_are_bounded() {
 }
 
 #[test]
+fn invalid_utf8_expansion_is_classified_not_parsed() {
+    // Regression (framing fuzz target, CI run 49015113336): a short
+    // invalid-UTF-8 line whose lossy conversion expands past the raw
+    // record cap must be counted invalid_utf8 — never parsed, never
+    // too_long, and memory stays within ~3x the raw cap.
+    use std::io::Cursor;
+    let crash: &[u8] = &[
+        0x00, 0x00, 0x00, 0x00, 0x01, 0x79, 0x1A, 0x00, 0x22, 0x00, 0x00, 0x3F, 0x00, 0x00, 0x00,
+        0x00, 0x01, 0x79, 0x1A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x22, 0x22, 0xC2, 0xC2, 0xC2,
+        0xC2, 0xC2, 0x01, 0x85, 0xC2, 0xC2, 0xC2, 0xC2, 0xC2, 0xC2, 0xC2, 0xC2, 0xC2, 0xC2, 0xC2,
+        0x70, 0x22, 0x79, 0x7D, 0x0A,
+    ];
+    let mut rr = sift::pipeline::RecordReader::new(Cursor::new(crash), 4096, 64, false);
+    let rec = rr.next_logical().unwrap().expect("one record");
+    assert!(rec.invalid_utf8);
+    assert!(!rec.too_long);
+    assert!(rec.text.len() <= 3 * 64);
+
+    // End-to-end: the pipeline counts it invalid_utf8, parses nothing.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("crash.log"), crash).unwrap();
+    let p = dir.path().join("crash.log");
+    let (inputs, _) = discover_inputs(&[p.display().to_string()], false).unwrap();
+    let report = scan_inputs(
+        &inputs,
+        &ScanOptions {
+            pipeline: PipelineOptions {
+                max_record_bytes: 64,
+                ..Default::default()
+            },
+            jobs: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.invalid_utf8_records, 1);
+    assert_eq!(report.parsed_records, 0);
+}
+
+#[test]
 fn high_cardinality_aggregation_stays_bounded() {
     // 200k records, every service/host/trace/request distinct,
     // cap = 1000: distributions and id sets must stay <= cap(+other),
