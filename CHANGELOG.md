@@ -1,0 +1,67 @@
+# Changelog
+
+All notable changes are recorded here. Format: [Keep a Changelog](https://keepachangelog.com/).
+
+## [0.1.0] — 2026-12-12
+
+Initial complete implementation.
+
+### Added
+
+- Core Rust library (`sift` crate): streaming pipeline with bounded
+  buffers, max-record enforcement, invalid-UTF-8 and over-long record
+  classification, optional multiline framing, gzip-by-magic-bytes.
+- Parsers: JSON Lines (alias extraction, bounded field flattening),
+  logfmt (quoting/escapes), plain text (timestamp/severity heuristics);
+  per-record auto-detection with no silent reclassification.
+- Severity normalization (names, syslog 0–7, tens scales) and timestamp
+  normalization (RFC 3339, naive UTC, epoch sec/ms/µs/ns, Apache,
+  syslog).
+- `scan` with distributions, time range, normalized top errors,
+  distinct trace/request counts, per-file stats, content-free
+  diagnostics; candidate incident windows (configurable bucket width
+  and threshold).
+- `query` with composable filters (level/service/host/time/ids/text/
+  error-type), bounded retention + context ring; `correlate` by
+  trace/request/span id sorted by timestamp.
+- Parallel multi-file scanning (bounded rayon pool, deterministic
+  merge, sequential-equivalent results).
+- Redaction engine: YAML policy v1, field rules, custom regex
+  patterns (linear-time, size-capped), built-in detectors
+  (authorization, bearer, key assignments incl. bare `token=`, secret
+  query params, known key formats, emails).
+- `redact` command: atomic temp+rename outputs, source-overlap and
+  overwrite guards, symlink-skipping walks, structured (JSON/logfmt)
+  passthrough redaction.
+- `bundle` command: versioned manifest, summary/events/incidents/
+  diagnostics/redaction JSON, standalone escaped HTML report,
+  SHA-256 checksums; `verify-bundle` cross-checks manifest.
+- `incidents`, `doctor`, `version` commands; human/JSON/JSONL/CSV
+  outputs; documented exit codes (0/1/2/3); NO_COLOR-safe (no colors).
+- Tests: 41 unit + 15 CLI end-to-end + 6 property + 3 fuzz-smoke
+  (65 passing); cargo-fuzz targets (require nightly to execute).
+- Criterion benchmarks and a deterministic data generator
+  (`examples/generate.rs`); measured results in PERFORMANCE.md.
+- Docs: ARCHITECTURE, FORMAT_SPEC, SECURITY, THREAT_MODEL, TESTING,
+  PROJECT_PLAN, DECISIONS 0001–0004. CI workflows (Windows+Linux).
+
+### Fixed during verification
+
+- Syslog timestamps always failed (chrono needs a year to build a
+  date) — prepend current UTC year.
+- Epoch microsecond/millisecond scaling swapped.
+- Syslog numeric severity mapping corrected (3=error, 4=warn, …).
+- Error normalization now collapses short digit runs (hex-token branch
+  previously shadowed them).
+- Secret-query redaction no longer consumes following `&param=…`.
+- Bare `token=…` assignments in plain text now redacted.
+- Query malformed tallies no longer double-counted (handler + file-stats aggregation both counted).
+
+### Known limitations
+
+- cargo-fuzz targets not executed (needs nightly); stable
+  fuzz-smoke suite runs instead (PARTIALLY VERIFIED).
+- Linux/MSVC verification via CI configuration only (not run from the
+  development machine).
+- Pattern redaction cannot guarantee detection of every secret;
+  redacted output is not anonymous (see SECURITY.md).

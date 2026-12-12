@@ -134,6 +134,23 @@ fn query_filters() {
         let v: serde_json::Value = serde_json::from_str(l).unwrap();
         assert_eq!(v["severity"], "error");
     }
+
+    // Regression: query malformed tallies must match scan (no double-count).
+    let out = sift()
+        .args([
+            "query",
+            "--level",
+            "error",
+            "--format",
+            "json",
+            dir.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["malformed_records"], 1, "{v}");
+    assert_eq!(v["matched_total"], 3);
 }
 
 #[test]

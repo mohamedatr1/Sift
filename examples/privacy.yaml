@@ -1,0 +1,30 @@
+# Example Sift redaction policy (schema v1 — see FORMAT_SPEC.md).
+# All values below are illustrative; tune to your environment.
+version: 1
+replacement: "[REDACTED]"
+
+detectors:
+  authorization_header: true
+  bearer_tokens: true
+  key_assignments: true
+  secret_query_params: true
+  known_key_formats: true
+  email_addresses: true
+
+# Extra field-name fragments (merged with the built-in defaults).
+sensitive_fields:
+  - ssn
+  - credit_card
+
+field_rules:
+  - name: pins
+    fields: ["pin", "otp"]
+    replacement: "[REDACTED-PIN]"
+
+patterns:
+  - name: card-numbers
+    regex: "\\b\\d{4}-\\d{4}-\\d{4}-\\d{4}\\b"
+    replacement: "[CARD]"
+  - name: internal-hostnames-in-messages
+    regex: "\\bdb-[0-9]+\\.internal\\b"
+    fields: ["message"]

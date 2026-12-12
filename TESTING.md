@@ -1,0 +1,66 @@
+# Sift Testing
+
+## Suites (all run by `cargo test`)
+
+| Suite | File | Covers |
+|---|---|---|
+| Unit (lib) | inline `#[cfg(test)]` in each module (41 tests) | Every parser, timestamp/severity normalization, filter logic, aggregation + merge + cardinality caps, error normalization, redaction detectors/policies, gzip handling, parallel==sequential invariance |
+| CLI end-to-end | `tests/cli.rs` (15 tests) | Real binary: scan (human/JSON/stdin/gzip/multiline), query filters, correlate (+exit 2 without id), redact (sources hash-identical, overwrite refusal, `--force`, logfmt/plain secrets, custom YAML policy, output-inside-input refusal), bundle (contents, no secrets, verify OK, tamper detected, overwrite refusal), exit codes 1/2/3, doctor/version |
+| Property-based | `tests/property.rs` (6 proptest tests, 512 cases each) | Parser totality on arbitrary strings; redactor totality; planted-secret non-survival (text + JSON); severity parse idempotence |
+| Fuzz-smoke | `tests/fuzz_smoke.rs` (3 tests) | Every truncation prefix of a 12-line corpus; 20 000 seeded byte mutations across all parser entry points + redactor + timestamp parser; 1 MB lines and 10k-key logfmt lines |
+| Benchmarks | `benches/benchmarks.rs` | Criterion: parsers, filter, redaction, scan seq vs parallel |
+
+**Current result (2026-12-12, this machine): 65 tests passing**
+(41 + 15 + 6 + 3), `cargo clippy --all-targets -- -D warnings` clean,
+`cargo fmt --check` clean after formatting. Bugs found by the suites
+during development (each fixed with a regression test): syslog
+timestamps (chrono needs a year — prepend current UTC year), epoch
+µs/ms scaling, syslog severity mapping, error normalization not
+collapsing short digit runs, secret-query redaction eating following
+parameters (`&` not excluded), bare `token=` surviving plain-text
+redaction. Details in CHANGELOG.md.
+
+## Fuzzing (cargo-fuzz)
+
+Targets in `fuzz/fuzz_targets/` (`parse_record`, `redact_text`,
+`parsing_and_filtering`) run under libFuzzer:
+
+```sh
+# needs a nightly toolchain + cargo-fuzz (not installed in the
+# stable-only dev environment used for the 1.0 verification):
+cargo install cargo-fuzz
+cd fuzz && cargo fuzz run parse_record -- -max_total_time=60
+```
+
+**Status: PARTIALLY VERIFIED.** The stable-toolchain fuzz-smoke suite
+(message-level mutations + truncation sweeps) runs in CI today;
+the libFuzzer targets are written and structurally dependent on the
+same total functions, but were **not executed** in this environment
+(no nightly). Coverage: parser boundaries, malformed JSON/logfmt,
+long records, unicode edges, truncated data, redaction patterns.
+Limitations: grammar-unaware byte mutation; the pipeline's
+file-level paths (gzip framing, multiline) are covered by integration
+tests rather than fuzz targets.
+
+## Regression policy
+
+Every discovered bug gets a regression test in the suite above before
+the fix lands; tests are never weakened or deleted to make a run
+green. Deterministic-by-construction tests (seeded LCG) are used for
+the mutation harness so failures reproduce exactly.
+
+## Verification commands
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo build --release
+cargo bench            # see PERFORMANCE.md
+cargo audit            # if cargo-audit is installed; CI attempts it and reports honestly when unavailable
+```
+
+`cargo audit` result on this machine (2026-12-12, cargo-audit 0.23.0,
+1641 advisories): exit 0, **no vulnerabilities**, 2 allowed warnings
+(unmaintained `chrono`, transitive `unsafe-libyaml` via `serde_yaml`;
+rationale in SECURITY.md).

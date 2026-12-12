@@ -388,7 +388,7 @@ fn run(cli: Cli) -> Result<(), SiftError> {
                 std::env::consts::ARCH
             );
             println!("  cpu cores    : {cores}");
-            println!("  rustc (built): {}", env!("CARGO_PKG_VERSION"));
+            println!("  toolchain    : stable Rust >= 1.85 (edition 2024)");
             println!("  formats      : jsonl, logfmt, plain text; gzip by magic bytes");
             println!("  exit codes   : 0 ok, 1 error, 2 usage, 3 no inputs");
             println!("  colors       : never emitted (NO_COLOR-safe)");

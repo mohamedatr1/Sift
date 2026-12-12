@@ -713,11 +713,9 @@ pub fn query_inputs(inputs: &[InputSource], opts: &QueryOptions) -> Result<Query
                         }
                     }
                 }
-                RecordOutcome::Malformed { kind, .. } => match kind {
-                    "invalid_utf8" => report.invalid_utf8_records += 1,
-                    "too_long" => report.too_long_records += 1,
-                    _ => report.malformed_records += 1,
-                },
+                // Malformed tallies come from FileStats below (single
+                // source of truth — counting here too would double-count).
+                RecordOutcome::Malformed { .. } => {}
                 RecordOutcome::Empty { .. } => {}
             };
             let stats = for_each_record(input, &popts, &mut handler)?;

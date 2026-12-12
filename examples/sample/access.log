@@ -1,0 +1,4 @@
+2026-01-15T10:00:04Z INFO [api] GET /health 200
+2026-01-15T10:00:05Z ERROR [payments] gateway timeout after 3000 ms trace_id=a1b2c3d4e5f60718
+level=warn msg="slow query 1200 ms" service=api host=web-01 trace_id=a1b2c3d4e5f60718
+level=info msg="request completed" service=api path=/v1/items?api_key=please-redact-me page=2

@@ -53,6 +53,7 @@ fn main() {
     let mut files: usize = 4;
     let mut format = "mixed".to_string();
     let mut seed: u64 = 42;
+    let mut clean = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -71,6 +72,9 @@ fn main() {
             "--seed" => {
                 i += 1;
                 seed = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(seed);
+            }
+            "--clean" => {
+                clean = true;
             }
             _ => {}
         }
@@ -148,7 +152,7 @@ fn main() {
                 )
                 .unwrap();
             }
-            if counter % 77_777 == 0 {
+            if !clean && counter % 77_777 == 0 {
                 writeln!(w, "{{not valid json").unwrap();
             }
         }
