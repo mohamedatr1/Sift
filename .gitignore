@@ -1,0 +1,5 @@
+/target
+/fuzz/target
+/fuzz/Cargo.lock
+*.sift-tmp-*
+.DS_Store
