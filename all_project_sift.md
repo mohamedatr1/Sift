@@ -1,6 +1,6 @@
 # Sift â€” complete project (docs + codebase)
 
-Generated: 2026-12-13 00:30:40 +01:00 by scripts/generate-all-project.ps1
+Generated: 2026-12-13 00:52:35 +01:00 by scripts/generate-all-project.ps1
 Files included: 64 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
 
 ## Contents
@@ -2980,6 +2980,24 @@ prior reports treated as unproven). Dispositions:
 fraction-truncation fix and full re-verification (90 tests). Run IDs
 and asset verification for this tag are recorded in
 VERIFICATION_REPORT.md's addendum after the runs complete.
+
+**Release execution status (2026-12-13): BLOCKED by GitHub Actions
+billing.** Tag `v0.2.1` @ `19e572d` pushed; Release run 49042356536
+(attempts 1–2) failed in 2–3 s with no steps executed. Check-run
+annotations (both matrix jobs) state verbatim: *"The job was not
+started because recent account payments have failed or your spending
+limit needs to be increased."* This is an account-level billing
+block, not a workflow or code defect (the identical workflow succeeded
+for v0.2.0, and CI+Fuzz for `19e572d` completed green minutes
+before the limit hit). To unblock (owner, one action): Settings →
+Billing & plans → fix payment method / raise the Actions spending
+limit — **or make the repository public** (standard hosted runners
+are free for public repos, and this also enables branch protection).
+Then re-run the Release workflow (Actions → Release → Re-run failed
+jobs on run 49042356536, or delete + recreate tag `v0.2.1`) and
+verify the six assets against the per-target checksum files.
+Until then: **NOT VERIFIED** for the v0.2.1 assets specifically;
+all code/CI evidence for `19e572d` itself is green.
 ```
 
 ## FORMAT_SPEC.md
