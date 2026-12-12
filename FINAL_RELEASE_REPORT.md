@@ -166,11 +166,24 @@ PERFORMANCE.md). Comparisons remain caveated exactly as before.
 
 ## 10. CI evidence for this round
 
-- Code commits pushed to `main`; CI (windows+ubuntu+MSRV+cross+coverage)
-  and Fuzz (5 targets) conclusions recorded in VERIFICATION_REPORT.md
-  addendum and on the Actions page. The `v0.2.0` tag triggers the
-  Release workflow (deny gate → build → SBOM → per-target checksums);
-  assets are verified after the run and recorded there.
+- Hardening code commit `1668f23`: CI **success** (49015113353 —
+  windows+ubuntu+MSRV+cross+coverage, incl. the new cargo-deny gate);
+  Fuzz **failure** (49015113336) — the new `framing` target found a
+  real invariant subtlety: invalid-UTF-8 lossy expansion can make
+  `text.len()` exceed the raw-byte record cap on records correctly
+  classified `invalid_utf8` (never parsed; expansion ≤3×). Fixed the
+  invariant (and added a regression test with the exact crash bytes)
+  in `0d3697f`.
+- `0d3697f`: CI **success** (49017819742), Fuzz **success**
+  (49017819670, all 5 targets incl. fixed `framing`).
+- Tag `v0.2.0` @ `0d3697f` → Release run **49019734574 success**
+  (deny gate → build → SBOM → per-target checksums). Published
+  release verified: 6 assets; Linux binary SHA-256 `4b15522c…` and
+  Windows binary `d9a8d88a…` recomputed from downloaded assets and
+  match their `SHA256SUMS-<target>.txt` files exactly.
+- This report's final docs commit re-triggers CI+Fuzz on `main`;
+  conclusions are visible on the Actions page and remain the
+  standing evidence for HEAD.
 
 ## 11. Remaining limitations
 
