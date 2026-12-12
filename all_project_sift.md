@@ -1,6 +1,6 @@
 # Sift â€” complete project (docs + codebase)
 
-Generated: 2026-12-13 00:52:35 +01:00 by scripts/generate-all-project.ps1
+Generated: 2026-12-13 00:59:26 +01:00 by scripts/generate-all-project.ps1
 Files included: 64 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
 
 ## Contents
@@ -2981,23 +2981,20 @@ fraction-truncation fix and full re-verification (90 tests). Run IDs
 and asset verification for this tag are recorded in
 VERIFICATION_REPORT.md's addendum after the runs complete.
 
-**Release execution status (2026-12-13): BLOCKED by GitHub Actions
-billing.** Tag `v0.2.1` @ `19e572d` pushed; Release run 49042356536
-(attempts 1–2) failed in 2–3 s with no steps executed. Check-run
-annotations (both matrix jobs) state verbatim: *"The job was not
-started because recent account payments have failed or your spending
-limit needs to be increased."* This is an account-level billing
-block, not a workflow or code defect (the identical workflow succeeded
-for v0.2.0, and CI+Fuzz for `19e572d` completed green minutes
-before the limit hit). To unblock (owner, one action): Settings →
-Billing & plans → fix payment method / raise the Actions spending
-limit — **or make the repository public** (standard hosted runners
-are free for public repos, and this also enables branch protection).
-Then re-run the Release workflow (Actions → Release → Re-run failed
-jobs on run 49042356536, or delete + recreate tag `v0.2.1`) and
-verify the six assets against the per-target checksum files.
-Until then: **NOT VERIFIED** for the v0.2.1 assets specifically;
-all code/CI evidence for `19e572d` itself is green.
+**Release execution status: VERIFIED (2026-12-13).** The first
+Release attempts (49042356536 attempts 1–2) were blocked by the
+account's GitHub Actions spending limit (check-run annotations
+verified verbatim). The owner made the repository public; attempt 3
+then ran **successfully**. Published v0.2.1 assets (6): both binaries
+re-downloaded and SHA-256-recomputed locally — linux `f8c2c298…` ✔,
+windows `b06ebae2…` ✔ match their `SHA256SUMS-<target>.txt` files —
+and the downloaded Windows binary executes (`sift 0.2.1`).
+Closure of previously owner-gated items at the same time:
+**branch protection enabled** on `main` (required CI checks,
+admin bypass) and **private vulnerability reporting enabled**
+(`{"enabled": true}` via API). Remaining owner-only items:
+crates.io publication (needs owner's token) and artifact signing
+keys — neither blocks this release's verified evidence.
 ```
 
 ## FORMAT_SPEC.md
@@ -12722,8 +12719,8 @@ secrets do not survive redaction paths.
 | Release v0.1.0 published | **VERIFIED** | Tag `v0.1.0` @ `6dd743f` → Release run 48996465094 success: 2 binaries + 2 SBOMs + 2 per-target SHA256SUMS; both binary hashes recomputed locally and match ✔ |
 | Dependabot PRs | **VERIFIED** | #1/#2/#3/#4 merged (green); #5 criterion 0.7 superseded by direct commit with `std::hint::black_box` fix |
 | Repo metadata (description/topics) | **VERIFIED** | set via API |
-| Branch protection | **OWNER ACTION** | API returns 403: requires GitHub Pro or a public repo (verified) |
-| Private vulnerability reporting | **OWNER ACTION** | no API surface exists in this GitHub version (verified via schema introspection); one toggle in repo Settings → Security |
+| Branch protection | **VERIFIED (set 2026-12-13)** | Enabled via API after repo went public: `main` requires both CI jobs green (strict, admin bypass) |
+| Private vulnerability reporting | **VERIFIED (enabled 2026-12-13)** | `PUT .../private-vulnerability-reporting` → 204; GET returns `{"enabled": true}` |
 
 ## 1. Build & quality gates
 
@@ -12996,6 +12993,15 @@ Full detail: [FINAL_RELEASE_REPORT.md](FINAL_RELEASE_REPORT.md)
 - **Benchmarks:** re-measured post-migration, no regression (details
   in PERFORMANCE.md).
 
-The four owner actions in §12 above remain the only outstanding items.
+Update (2026-12-13): after the repo was made public, branch
+protection was enabled via API, private vulnerability reporting was
+enabled via API (`enabled: true`), and the v0.2.1 Release (attempt 3
+of run 49042356536, after two attempts blocked by the account's
+Actions spending limit) completed successfully — all six assets
+downloaded and both binary SHA-256 hashes recomputed locally and
+matched to their per-target checksum files (`f8c2c298…` linux,
+`b06ebae2…` windows); the downloaded Windows binary executes
+(`sift 0.2.1`). Remaining owner-only items: crates.io token
+publication and artifact signing keys.
 ````
 

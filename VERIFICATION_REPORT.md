@@ -35,8 +35,8 @@
 | Release v0.1.0 published | **VERIFIED** | Tag `v0.1.0` @ `6dd743f` → Release run 48996465094 success: 2 binaries + 2 SBOMs + 2 per-target SHA256SUMS; both binary hashes recomputed locally and match ✔ |
 | Dependabot PRs | **VERIFIED** | #1/#2/#3/#4 merged (green); #5 criterion 0.7 superseded by direct commit with `std::hint::black_box` fix |
 | Repo metadata (description/topics) | **VERIFIED** | set via API |
-| Branch protection | **OWNER ACTION** | API returns 403: requires GitHub Pro or a public repo (verified) |
-| Private vulnerability reporting | **OWNER ACTION** | no API surface exists in this GitHub version (verified via schema introspection); one toggle in repo Settings → Security |
+| Branch protection | **VERIFIED (set 2026-12-13)** | Enabled via API after repo went public: `main` requires both CI jobs green (strict, admin bypass) |
+| Private vulnerability reporting | **VERIFIED (enabled 2026-12-13)** | `PUT .../private-vulnerability-reporting` → 204; GET returns `{"enabled": true}` |
 
 ## 1. Build & quality gates
 
@@ -309,4 +309,13 @@ Full detail: [FINAL_RELEASE_REPORT.md](FINAL_RELEASE_REPORT.md)
 - **Benchmarks:** re-measured post-migration, no regression (details
   in PERFORMANCE.md).
 
-The four owner actions in §12 above remain the only outstanding items.
+Update (2026-12-13): after the repo was made public, branch
+protection was enabled via API, private vulnerability reporting was
+enabled via API (`enabled: true`), and the v0.2.1 Release (attempt 3
+of run 49042356536, after two attempts blocked by the account's
+Actions spending limit) completed successfully — all six assets
+downloaded and both binary SHA-256 hashes recomputed locally and
+matched to their per-target checksum files (`f8c2c298…` linux,
+`b06ebae2…` windows); the downloaded Windows binary executes
+(`sift 0.2.1`). Remaining owner-only items: crates.io token
+publication and artifact signing keys.

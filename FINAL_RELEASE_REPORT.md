@@ -260,20 +260,17 @@ fraction-truncation fix and full re-verification (90 tests). Run IDs
 and asset verification for this tag are recorded in
 VERIFICATION_REPORT.md's addendum after the runs complete.
 
-**Release execution status (2026-12-13): BLOCKED by GitHub Actions
-billing.** Tag `v0.2.1` @ `19e572d` pushed; Release run 49042356536
-(attempts 1–2) failed in 2–3 s with no steps executed. Check-run
-annotations (both matrix jobs) state verbatim: *"The job was not
-started because recent account payments have failed or your spending
-limit needs to be increased."* This is an account-level billing
-block, not a workflow or code defect (the identical workflow succeeded
-for v0.2.0, and CI+Fuzz for `19e572d` completed green minutes
-before the limit hit). To unblock (owner, one action): Settings →
-Billing & plans → fix payment method / raise the Actions spending
-limit — **or make the repository public** (standard hosted runners
-are free for public repos, and this also enables branch protection).
-Then re-run the Release workflow (Actions → Release → Re-run failed
-jobs on run 49042356536, or delete + recreate tag `v0.2.1`) and
-verify the six assets against the per-target checksum files.
-Until then: **NOT VERIFIED** for the v0.2.1 assets specifically;
-all code/CI evidence for `19e572d` itself is green.
+**Release execution status: VERIFIED (2026-12-13).** The first
+Release attempts (49042356536 attempts 1–2) were blocked by the
+account's GitHub Actions spending limit (check-run annotations
+verified verbatim). The owner made the repository public; attempt 3
+then ran **successfully**. Published v0.2.1 assets (6): both binaries
+re-downloaded and SHA-256-recomputed locally — linux `f8c2c298…` ✔,
+windows `b06ebae2…` ✔ match their `SHA256SUMS-<target>.txt` files —
+and the downloaded Windows binary executes (`sift 0.2.1`).
+Closure of previously owner-gated items at the same time:
+**branch protection enabled** on `main` (required CI checks,
+admin bypass) and **private vulnerability reporting enabled**
+(`{"enabled": true}` via API). Remaining owner-only items:
+crates.io publication (needs owner's token) and artifact signing
+keys — neither blocks this release's verified evidence.
