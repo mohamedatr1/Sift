@@ -32,7 +32,7 @@
 | MSRV 1.85 build+test | **VERIFIED** | local `cargo +1.85.0 check --all-targets` + CI `MSRV 1.85 / test` job success |
 | Cross-target checks (aarch64-linux, x86_64/aarch64-darwin) | **VERIFIED** | local checks + CI `cross-check` jobs success |
 | Coverage | **VERIFIED** | CI `coverage` job: **80.06% lines** (3722 lines), gated `--fail-under-lines 75`; lcov artifact uploaded |
-| Release v0.1.0 published | **VERIFIED** | Tag `v0.1.0` → Release workflow: Windows+Linux binaries, SHA256SUMS, CycloneDX SBOMs (assets verified via API) |
+| Release v0.1.0 published | **VERIFIED** | Tag `v0.1.0` @ `6dd743f` → Release run 48996465094 success: 2 binaries + 2 SBOMs + 2 per-target SHA256SUMS; both binary hashes recomputed locally and match ✔ |
 | Dependabot PRs | **VERIFIED** | #1/#2/#3/#4 merged (green); #5 criterion 0.7 superseded by direct commit with `std::hint::black_box` fix |
 | Repo metadata (description/topics) | **VERIFIED** | set via API |
 | Branch protection | **OWNER ACTION** | API returns 403: requires GitHub Pro or a public repo (verified) |
@@ -222,11 +222,17 @@ found and closed:
 
 1. **No published release** → tagged `v0.1.0`; Release workflow now
    builds Windows-MSVC + Linux binaries, CycloneDX SBOM
-   (`cargo-sbom`, verified locally: 103 components), and
-   `SHA256SUMS.txt`. First attempt failed (`taiki-e/install-action`
-   has no `cargo-sbom` ref — verified in job log); switched to
-   `cargo install cargo-sbom --locked`. Release deleted and recreated
-   from the final tag commit; all 5 assets verified via API.
+   (`cargo-sbom`, verified locally: 103 components), and per-target
+   `SHA256SUMS-<target>.txt`. Found en route: (a) first attempt
+   failed — `taiki-e/install-action` has no `cargo-sbom` ref
+   (verified in job log) → switched to `cargo install cargo-sbom
+   --locked`; (b) a genuine race — both matrix jobs wrote one
+   `SHA256SUMS.txt`, only the Windows entries survived →
+   per-target checksum files. Final release (tag at `6dd743f`,
+   run 48996465094 **success**) carries 6 assets; both binaries
+   were re-downloaded and their SHA-256 recomputed locally:
+   linux `4c7b59b9…` ✔ and windows `afc06a44…` ✔ match their
+   checksum files exactly.
 2. **MSRV never built** → installed Rust 1.85.0 locally:
    `cargo +1.85.0 check --all-targets` ✔; CI `MSRV 1.85 / test` job ✔.
 3. **No coverage** → `cargo-llvm-cov` in CI: **80.06% lines / 78.97%
