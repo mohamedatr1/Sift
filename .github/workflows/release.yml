@@ -32,12 +32,16 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Stage artifact + checksum
+      - name: Install cargo-sbom
+        uses: taiki-e/install-action@cargo-sbom
+
+      - name: Stage artifact + SBOM + checksums
         shell: bash
         run: |
           mkdir -p dist
           cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" "dist/sift-${{ matrix.target }}${{ matrix.binary == 'sift.exe' && '.exe' || '' }}"
-          cd dist && (sha256sum sift-* > SHA256SUMS.txt || shasum -a 256 sift-* > SHA256SUMS.txt)
+          cargo sbom --output-format cyclone_dx_json_1_6 > "dist/sbom-${{ matrix.target }}.cdx.json"
+          cd dist && (sha256sum sift-* sbom-*.cdx.json > SHA256SUMS.txt || shasum -a 256 sift-* sbom-*.cdx.json > SHA256SUMS.txt)
           cat SHA256SUMS.txt
 
       - name: Upload to GitHub Release

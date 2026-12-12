@@ -81,18 +81,36 @@ with methodology and limits — in [PERFORMANCE.md](PERFORMANCE.md). No
 throughput figure in this repository is invented; every number links to
 a reproducible command.
 
-## Building
+## Installing
 
-Requires a stable Rust toolchain ≥ 1.85 (edition 2024). Windows
-x86_64 (GNU or MSVC) and Linux x86_64 are first-class; macOS works
-where practical.
+**Prebuilt binaries** (Windows MSVC + Linux x86_64, with SHA-256
+checksums and an SBOM) are attached to each
+[GitHub Release](https://github.com/mohamedatr1/Sift/releases): verify
+with `sha256sum -c SHA256SUMS.txt`, then put the binary on your PATH.
+
+**From source** (Windows x86_64, Linux x86_64; macOS where practical):
 
 ```sh
+cargo install --path .
+# or, in a checkout:
 cargo build --release
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo bench
 ```
+
+Requires a stable Rust toolchain ≥ 1.85 (edition 2024; CI verifies the
+MSRV build). Fully offline at runtime — no accounts, no telemetry.
+
+## Stability & support
+
+- CLI commands, flags, exit codes and JSON output schemas are stable
+  within a major version (see FORMAT_SPEC.md); the library follows
+  SemVer. Pre-1.0 releases may still adjust APIs in minor versions —
+  current release: **0.1.x**.
+- The latest release receives security fixes; older minors are
+  best-effort. Report vulnerabilities via GitHub private vulnerability
+  reporting (see SECURITY.md) rather than public issues.
 
 ## Using the library
 

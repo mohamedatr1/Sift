@@ -4,6 +4,10 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.1.0] — 2026-12-12
+
+Initial complete implementation.
+
 ### Added
 
 - `sift completions <SHELL>` — shell completion generation
@@ -22,13 +26,6 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 - Local libFuzzer execution is impossible on windows-gnu (ASan
   unsupported — verified error) and MSVC linking needs admin rights
   on the dev box; both are executed in CI instead.
-
-## [0.1.0] — 2026-12-12
-
-Initial complete implementation.
-
-### Added
-
 - Core Rust library (`sift` crate): streaming pipeline with bounded
   buffers, max-record enforcement, invalid-UTF-8 and over-long record
   classification, optional multiline framing, gzip-by-magic-bytes.

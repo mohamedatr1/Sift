@@ -5,12 +5,13 @@
 //! The scan dataset is generated once per benchmark process under the
 //! system temp dir (200k JSONL records across 4 files) and removed after.
 
-use criterion::{BatchSize, Criterion, Throughput, black_box};
+use criterion::{BatchSize, Criterion, Throughput};
 use sift::event::{LogEvent, Severity, SourceFormat};
 use sift::filter::Filter;
 use sift::parsers::{parse_json_line, parse_logfmt_line, parse_plain_line};
 use sift::pipeline::{ScanOptions, discover_inputs, scan_inputs};
 use sift::redaction::Redactor;
+use std::hint::black_box;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 

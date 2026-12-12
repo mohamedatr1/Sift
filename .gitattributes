@@ -1,0 +1,8 @@
+# Normalize line endings: LF in the repo everywhere (Windows checkouts
+# included), so fmt/clippy/test behave identically on all platforms.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.gz binary
+*.zip binary
+*.exe binary

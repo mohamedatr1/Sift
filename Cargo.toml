@@ -6,7 +6,9 @@ rust-version = "1.85"
 description = "High-performance Rust log analysis and incident intelligence engine"
 license = "MIT"
 readme = "README.md"
-documentation = "https://github.com/example/sift#readme"
+documentation = "https://github.com/mohamedatr1/Sift#readme"
+homepage = "https://github.com/mohamedatr1/Sift"
+repository = "https://github.com/mohamedatr1/Sift"
 keywords = ["logs", "siem", "incident", "cli"]
 categories = ["command-line-utilities"]
 
@@ -36,7 +38,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std"] }
 
 [dev-dependencies]
-criterion = "0.5"
+criterion = "0.7"
 proptest = "1.5"
 tempfile = "3.10"
 

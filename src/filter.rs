@@ -33,10 +33,9 @@ pub struct Filter {
     pub error_type: Option<String>,
     /// Substring match against the message (byte-level via memchr).
     pub text: Option<String>,
-    /// Lowercase both sides before the text comparison. The needle is
-    /// lowercased once per `matches` call on the *needle* only when this
-    /// is set — callers should prefer [`Filter::new_text`] which reserves
-    /// the lowercased needle. Here we lowercase both sides lazily.
+    /// Lowercase both sides before the text comparison. Both the
+    /// needle and the message are lowercased per comparison; this is
+    /// convenience behavior (correct, not allocation-free).
     pub ignore_case: bool,
 }
 
