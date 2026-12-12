@@ -1,7 +1,7 @@
 //! Composable event filters.
 
 use crate::event::{LogEvent, Severity};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::collections::HashSet;
 
 /// A filter is a conjunction (AND) of its set conditions. Empty sets match
@@ -20,9 +20,9 @@ pub struct Filter {
     pub hosts: HashSet<String>,
     /// Earliest timestamp (inclusive). Events without a timestamp do not
     /// match a time-bounded filter.
-    pub since: Option<DateTime<Utc>>,
+    pub since: Option<Timestamp>,
     /// Latest timestamp (inclusive).
-    pub until: Option<DateTime<Utc>>,
+    pub until: Option<Timestamp>,
     /// Exact trace id.
     pub trace_id: Option<String>,
     /// Exact span id.

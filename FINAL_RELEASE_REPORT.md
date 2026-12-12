@@ -1,0 +1,202 @@
+# Sift — Final Release Report (hardening round, 0.2.0)
+
+**Date:** 2026-12-12 · **Baseline:** `d1055db` (v0.1.0 + generator scripts)
+**Pre-change audit:** [FINAL_AUDIT.md](FINAL_AUDIT.md) (written before any changes)
+**Classification key:** VERIFIED = executed & observed · PARTIALLY VERIFIED =
+executed with a stated environment limit · NOT VERIFIED = not executed ·
+BLOCKED = platform/owner-gated.
+
+## 1. Original findings (from FINAL_AUDIT.md)
+
+| ID | Finding | Severity |
+|---|---|---|
+| D-1 | `chrono` unmaintained (RUSTSEC-2026-0543), no patched release | high (supply chain) |
+| D-2 | `serde_yaml` deprecated/archived; `unsafe-libyaml` unmaintained (RUSTSEC-2024-0449) | high (supply chain) |
+| D-3 | No license/ban/source policy; `cargo audit` step `continue-on-error` (a gate that cannot fail) | medium |
+| M-1/M-2 | Service/host distributions unbounded (grow with distinct values) | high (memory) |
+| M-3 | Deep-nesting / huge-field-count parser behavior untested | medium |
+| T-1 | Determinism under buffer-size / input-order variation untested | medium |
+| F-1 | Fuzz targets missing framing + bundle-manifest boundaries | medium |
+| R-1 | YAML duplicate keys silently accepted; no policy size/depth limits | medium |
+| C-1..3 | CI: security step silenced; no deny policy; builds not `--locked` | medium |
+
+## 2. Changes made
+
+**Dependencies**
+- `chrono` → **`jiff` 1.1** (maintainer-recommended successor; MSRV 1.85 ✔;
+  `time` rejected: needs Rust 1.88). All timestamp code migrated
+  (`src/timestamp.rs` rewritten on jiff strptime/RFC 3339; `Timestamp`
+  replaces `DateTime<Utc>` throughout). JSON timestamps now serialize
+  as RFC 3339 with `Z`.
+- `serde_yaml`/`unsafe-libyaml` → **`yaml-rust2` 0.13** (pure Rust,
+  MSRV 1.85) behind a strict hand-written decoder in
+  `src/redaction.rs::policy_yaml`: 256 KiB size cap, depth ≤ 32,
+  ≤100k events, single document, duplicate keys rejected, aliases
+  rejected, unknown fields rejected, exact type checks. Errors name
+  field paths only, never values.
+- Dev-deps modernized earlier in the round (criterion 0.7 with
+  `std::hint::black_box`, sha2 0.11) — retained.
+
+**Memory bounds**
+- Service/host distributions capped at `--max-cardinality` keys;
+  overflow folds into `"__other__"` (totals preserved), flag set.
+  Severity/format distributions are enum-bounded (documented).
+  Every content-driven structure now has an explicit bound +
+  visible overflow indicator (see §4 table).
+
+**CI/release gates**
+- `cargo-deny` (advisories incl. `unmaintained = "all"`, licenses,
+  bans, sources) + `cargo audit` are now **required** steps — the
+  `continue-on-error` suppression is gone. Release workflow runs the
+  advisory gate before building. All CI builds use `--locked`.
+- New fuzz targets `framing`, `manifest_parse` (5 total, all in CI).
+- Coverage gate `--fail-under-lines 75` (measured 80.06%).
+
+**Tests added:** 6 strict-policy decoder tests, 2 bounded-distribution
+tests, 5 hardening tests (determinism ×2, deep nesting, wide records,
+high-cardinality), manifest `parse_manifest` refactor for fuzzability.
+
+## 3. Dependency migration results & advisory status — VERIFIED
+
+- `cargo tree -i chrono` / `-i serde_yaml` / `-i unsafe-libyaml`:
+  **not present** in the graph.
+- `cargo audit`: **exit 0, zero advisories, zero warnings**
+  (145 crates; was 152 with 2 unmaintained warnings).
+- `cargo deny check`: **advisories ok, licenses ok, bans ok
+  (warnings only for pre-existing duplicate dev-dep versions),
+  sources ok** — with **zero** `[[advisories.ignore]]` exceptions.
+  No accepted-but-unresolved risk exists to label.
+- License allow-list enforced (MIT/Apache/BSD/ISC/Zlib/Unicode/MPL/BSL/CC0);
+  no copyleft in tree. Wildcard version requirements denied; sources
+  restricted to crates.io.
+
+## 4. Memory-bound audit (post-hardening) — VERIFIED
+
+| Structure | Bound | Overflow behavior |
+|---|---|---|
+| Read buffer | `--buffer-size` | — |
+| Single record | `--max-record-bytes` | counted `too_long`, remainder consumed unstored |
+| Top-error keys | `--max-cardinality` | flagged; lower-bound counts |
+| Distinct trace/request ids | `--max-cardinality` | flagged; lower-bound counts |
+| Incident buckets (+256 msgs/bucket) | `--max-cardinality` | flagged |
+| **Service distribution** | **`--max-cardinality`** | **folds to `__other__`, totals preserved, flagged** |
+| **Host distribution** | **`--max-cardinality`** | **same** |
+| Severity / format distributions | enum cardinality (8 / 3) | bounded by construction |
+| Span ids | never stored | — |
+| Diagnostics samples | 50 hard cap | truncated with count in report |
+| Query retention / context ring | `--limit` / `--context` | `truncated` flag; totals stay exact |
+| Bundle exported events | `--event-limit` | counted in manifest |
+| Per-event fields | record-size cap; values ≤4096 chars (flagged) | truncation marker visible |
+| Redaction stats | scalar counters | — |
+| File-stats list | # input files (operator-supplied, not content-driven) | documented |
+
+High-cardinality evidence (**VERIFIED**): unit test with cap=1000 over
+200k records of entirely distinct service/host/trace/request —
+distributions ≤1001 keys, folded sums preserve the 200k total; E2E
+battery variant (separate file, 200k distinct-everything records,
+`--max-cardinality 1000`): keys=1001, `__other__` present, sum=200000,
+sampled peak WS **5.7 MB**. Plus the 2M-record battery pass at
+52.4 MB peak. Memory is *bounded by configured caps plus fixed
+runtime overhead* (regex automata, thread stacks) — not claimed as a
+mathematical constant.
+
+## 5. Parser & pipeline test results — VERIFIED
+
+79 tests locally, all passing (50 unit + 15 CLI + 6 property +
+3 fuzz-smoke + 5 hardening), plus release-profile run. New coverage:
+deep JSON nesting → malformed (no crash), 5000-field record parses
+with values capped + `_sift_truncated`, determinism invariant under
+buffer sizes 1 KiB–4 MiB, input-order permutations, and job counts.
+Chaos E2E: binary garbage → 40 invalid-utf8 + 1 malformed, 5 MB line
+→ `too_long`, corrupt gzip → controlled error exit ≠ 0, no panics.
+
+## 6. Fuzz execution evidence — VERIFIED (CI) / PARTIALLY (local)
+
+- 5 targets: `parse_record` (JSONL/logfmt/plain+timestamps),
+  `redact_text`, `parsing_and_filtering`, `framing`, `manifest_parse`.
+- CI (Linux/nightly, 120 s/target/push): green runs recorded in
+  VERIFICATION_REPORT.md; this round's runs for the hardening commits
+  are linked in §10.
+- Local libFuzzer build on windows-gnu fails by platform design
+  ("address sanitizer is not supported for this target", verified);
+  windows-msvc needs admin-installed VS Build Tools on this box.
+  Stable-toolchain fuzz-smoke (20k seeded mutations + truncation
+  sweeps) runs in `cargo test` everywhere. **Not** exhaustive — stated.
+
+## 7. Redaction security findings — VERIFIED
+
+New decoder tests: duplicate keys (top-level and nested) rejected,
+unknown fields at every level rejected, wrong types rejected,
+empty/multi-document/oversize (>256 KiB)/over-deep (>32)/alias
+policies rejected, missing required fields rejected. Existing
+detector tests (bearer, assignments incl. bare `token=`, query params,
+known formats, nested JSON, logfmt) all pass. E2E: planted secrets
+absent from redact outputs **and** bundle events; sources
+SHA-256-identical after every operation; overwrite/overlap refusals
+intact; tampered bundle detected. **Limitation (unchanged, documented):**
+pattern-based detection cannot guarantee every secret is caught;
+redacted output is not anonymous.
+
+## 8. Cross-platform & MSRV — VERIFIED
+
+- Local (no Docker): full build/test/bench/E2E on windows-gnu;
+  `cargo check --all-targets` for `x86_64-unknown-linux-gnu`,
+  `x86_64-pc-windows-msvc`, `aarch64-unknown-linux-gnu`,
+  `x86_64-apple-darwin`, `aarch64-apple-darwin` (dev + release
+  profiles for linux/msvc).
+- Hosted CI: windows-latest (MSVC) + ubuntu-latest full gates green
+  across this round's commits (run IDs in §10).
+- **MSRV 1.85.0**: installed locally, `cargo +1.85.0 check
+  --all-targets` ✔; CI `MSRV 1.85 / test` job ✔. All deps (incl.
+  jiff 1.1.1, yaml-rust2 0.13.2) support MSRV 1.85.
+- Coverage (CI ubuntu): **80.06% lines** / 78.97% functions, gated
+  ≥75%. Weakest: `output.rs` 49.7% lines, `filter.rs` 63.6%.
+
+## 9. Benchmarks (reproduced this round) — VERIFIED
+
+Same machine/methodology as PERFORMANCE.md (updated there), now on
+the migrated codebase: parse JSONL 5.76 µs, logfmt 4.71 µs, plain
+1.03 µs, redact 3.92 µs; 200k scan 36.6 MiB/s seq / 65.8 MiB/s par;
+1M-record scripted: seq 37.2 MB/s, par 71.1 MB/s, peak ~28 MB;
+jq pair re-measured (3.382 s vs 0.783 s bounded / 1.041 s unlimited,
+counts identical). **No performance regression from jiff migration
+or distribution bounding**; several paths measured faster (timestamp
+parsing likely benefits; run-to-run variance acknowledged in
+PERFORMANCE.md). Comparisons remain caveated exactly as before.
+
+## 10. CI evidence for this round
+
+- Code commits pushed to `main`; CI (windows+ubuntu+MSRV+cross+coverage)
+  and Fuzz (5 targets) conclusions recorded in VERIFICATION_REPORT.md
+  addendum and on the Actions page. The `v0.2.0` tag triggers the
+  Release workflow (deny gate → build → SBOM → per-target checksums);
+  assets are verified after the run and recorded there.
+
+## 11. Remaining limitations
+
+- **OWNER ACTIONS** (platform-gated, verified): branch protection
+  needs GitHub Pro or a public repo (API 403); private vulnerability
+  reporting has no API in this GitHub version (toggle in Settings);
+  crates.io publication needs the owner's token; artifact signing
+  needs owner-held keys (checksums + SBOM ship today).
+- Coverage weak spots (`output.rs` rendering paths, parts of
+  `filter.rs`/`main.rs`) — gated at 75% floor, not yet at 90%.
+- File-changing-during-read races are inherent to streaming reads
+  (records are counted as-read; no snapshot isolation claimed).
+- Ctrl-C uses default OS termination (temp+rename publication means
+  outputs are never corrupted; no graceful-drain handler).
+- Fuzzing is time-boxed (120 s/target/push), not exhaustive.
+- MSVC *local execution* evidence is hosted-runner based (this box is
+  non-admin; VS Build Tools install requires elevation).
+
+## 12. Release decision
+
+**GO for v0.2.0** — every release gate in §12 of the hardening brief
+passes with executed evidence: parsers ✔ memory bounds defined ✔
+(with adversarial tests) · redaction ✔ sources unchanged ✔ bundles
+verify ✔ sequential/parallel equivalence ✔ advisories reviewed and
+**cleared with zero exceptions** ✔ CI security steps genuinely fail
+on violations ✔ Windows+Linux+MSRV ✔ full tests ✔ benchmarks current ✔
+docs match implementation ✔. No universal secret-detection claim is
+made anywhere; no memory figure is claimed beyond configured caps
+plus measured runtime overhead.

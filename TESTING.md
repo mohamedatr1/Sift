@@ -4,26 +4,31 @@
 
 | Suite | File | Covers |
 |---|---|---|
-| Unit (lib) | inline `#[cfg(test)]` in each module (41 tests) | Every parser, timestamp/severity normalization, filter logic, aggregation + merge + cardinality caps, error normalization, redaction detectors/policies, gzip handling, parallel==sequential invariance |
+| Unit (lib) | inline `#[cfg(test)]` in each module (50 tests) | Every parser, timestamp/severity normalization, filter logic, aggregation + merge + cardinality caps (incl. bounded service/host distributions), error normalization, redaction detectors + strict YAML policy decoding (duplicates/limits/types), gzip handling, parallel==sequential invariance |
+| Hardening | `tests/hardening.rs` (5 tests) | Determinism under buffer-size/input-order/job variation; deep-nesting JSON → malformed; 5000-field records + 100 KB values bounded; 200k-record high-cardinality aggregation stays bounded with totals preserved |
 | CLI end-to-end | `tests/cli.rs` (15 tests) | Real binary: scan (human/JSON/stdin/gzip/multiline), query filters, correlate (+exit 2 without id), redact (sources hash-identical, overwrite refusal, `--force`, logfmt/plain secrets, custom YAML policy, output-inside-input refusal), bundle (contents, no secrets, verify OK, tamper detected, overwrite refusal), exit codes 1/2/3, doctor/version |
 | Property-based | `tests/property.rs` (6 proptest tests, 512 cases each) | Parser totality on arbitrary strings; redactor totality; planted-secret non-survival (text + JSON); severity parse idempotence |
 | Fuzz-smoke | `tests/fuzz_smoke.rs` (3 tests) | Every truncation prefix of a 12-line corpus; 20 000 seeded byte mutations across all parser entry points + redactor + timestamp parser; 1 MB lines and 10k-key logfmt lines |
 | Benchmarks | `benches/benchmarks.rs` | Criterion: parsers, filter, redaction, scan seq vs parallel |
 
-**Current result (2026-12-12, this machine): 65 tests passing**
-(41 + 15 + 6 + 3), `cargo clippy --all-targets -- -D warnings` clean,
-`cargo fmt --check` clean after formatting. Bugs found by the suites
-during development (each fixed with a regression test): syslog
-timestamps (chrono needs a year — prepend current UTC year), epoch
-µs/ms scaling, syslog severity mapping, error normalization not
-collapsing short digit runs, secret-query redaction eating following
-parameters (`&` not excluded), bare `token=` surviving plain-text
-redaction. Details in CHANGELOG.md.
+**Current result (2026-12-12, hardening round): 79 tests passing**
+(50 + 15 + 6 + 3 + 5), `cargo clippy --all-targets -- -D warnings`
+clean, `cargo fmt --check` clean, line coverage **80.06%** in CI
+(gated ≥75%). Bugs found by the suites during development (each fixed
+with a regression test): syslog timestamps (needs a year — prepend
+current UTC year), epoch µs/ms scaling, syslog severity mapping,
+error normalization not collapsing short digit runs, secret-query
+redaction eating following parameters (`&` not excluded), bare
+`token=` surviving plain-text redaction, unbounded service/host
+distributions, duplicate YAML policy keys silently accepted.
+Details in CHANGELOG.md and FINAL_RELEASE_REPORT.md.
 
 ## Fuzzing (cargo-fuzz)
 
-Targets in `fuzz/fuzz_targets/` (`parse_record`, `redact_text`,
-`parsing_and_filtering`) run under libFuzzer:
+Targets in `fuzz/fuzz_targets/` (`parse_record` — covers JSONL, logfmt,
+plain incl. timestamp handling — `redact_text`,
+`parsing_and_filtering`, `framing` (RecordReader multiline/size caps),
+`manifest_parse` (bundle manifest boundary)) run under libFuzzer:
 
 ```sh
 # needs a nightly toolchain + cargo-fuzz (not installed in the

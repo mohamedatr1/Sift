@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Parse a CLI/API timestamp argument.
-pub fn parse_timestamp_str(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+pub fn parse_timestamp_str(s: &str) -> Option<jiff::Timestamp> {
     crate::timestamp::parse_timestamp(s)
 }
 
@@ -779,8 +779,8 @@ pub fn correlate_inputs(inputs: &[InputSource], opts: &CorrelateOptions) -> Resu
         },
     )?;
     report.events.sort_by(|a, b| {
-        let ta = a.timestamp.unwrap_or_default();
-        let tb = b.timestamp.unwrap_or_default();
+        let ta = a.timestamp.unwrap_or(jiff::Timestamp::UNIX_EPOCH);
+        let tb = b.timestamp.unwrap_or(jiff::Timestamp::UNIX_EPOCH);
         ta.cmp(&tb)
             .then_with(|| a.source.cmp(&b.source))
             .then_with(|| a.line_no.cmp(&b.line_no))

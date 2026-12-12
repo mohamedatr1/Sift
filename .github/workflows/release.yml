@@ -29,6 +29,12 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Supply-chain gate (cargo-deny)
+        uses: taiki-e/install-action@cargo-deny
+
+      - name: Verify dependency policy before release
+        run: cargo deny check advisories
+
       - name: Build release binary
         run: cargo build --release --locked --target ${{ matrix.target }}
 

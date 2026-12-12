@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [parse_record, redact_text, parsing_and_filtering]
+        target: [parse_record, redact_text, parsing_and_filtering, framing, manifest_parse]
     steps:
       - uses: actions/checkout@v7
 

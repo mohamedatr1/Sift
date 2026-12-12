@@ -1,0 +1,40 @@
+# cargo-deny supply-chain policy — enforced in CI as a release gate.
+# Advisories: vulnerabilities always fail (built into cargo-deny);
+# unmaintained = "all" fails on ANY unmaintained crate in the graph.
+# Exceptions must use [[advisories.ignore]] entries in the inline-table
+# form { id = "...", reason = "...", expiry = "YYYY-MM-DD" } so they
+# are visible, justified, and time-bounded. Currently: zero exceptions.
+# History: chrono (RUSTSEC-2026-0543) and unsafe-libyaml via serde_yaml
+# (RUSTSEC-2024-0449) were migrated away (jiff, yaml-rust2) rather than
+# excepted — see FINAL_AUDIT.md / FINAL_RELEASE_REPORT.md.
+
+[advisories]
+unmaintained = "all"
+yanked = "deny"
+ignore = []
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+    "BSL-1.0",
+    "CC0-1.0",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = []

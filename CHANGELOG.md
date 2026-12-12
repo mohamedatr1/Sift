@@ -4,6 +4,45 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-12
+
+Hardening & modernization release. See FINAL_RELEASE_REPORT.md.
+
+### Changed (behavior)
+
+- **Timestamps:** chrono → jiff. JSON timestamps now serialize as
+  RFC 3339 with `Z` (e.g. `2026-01-15T10:30:00Z` instead of `+00:00`).
+  Accepted input formats unchanged.
+- **Redaction policies:** strict bounded YAML decoding (yaml-rust2).
+  Duplicate keys, unknown fields, aliases, wrong types, oversize
+  (>256 KiB), over-deep (>32), multi-document, and empty policies are
+  now rejected with usage errors instead of being silently tolerated.
+- **Distributions:** service/host distributions are capped at
+  `--max-cardinality` distinct keys; overflow folds into an
+  `"__other__"` bucket (totals preserved, `cardinality_overflow` set).
+
+### Security
+
+- Removed both unmaintained dependencies: chrono (RUSTSEC-2026-0543)
+  and serde_yaml/unsafe-libyaml (RUSTSEC-2024-0449).
+  `cargo audit` and `cargo deny check` are now fully clean with zero
+  exceptions; both are required CI gates (no `continue-on-error`),
+  and releases are gated on the advisory check.
+- Bounded memory is now structural: every content-driven collection
+  has an explicit cap + visible overflow indicator (adversarially
+  tested at 200k distinct services/hosts/traces).
+
+### Added
+
+- Hardening tests: buffer-size/input-order determinism, deep-nesting
+  and wide-record parser abuse, high-cardinality boundedness.
+- Fuzz targets: `framing`, `manifest_parse` (5 targets total, all run in CI).
+- Code-coverage gate in CI (≥75% lines; measured 80.06%).
+- MSRV (1.85) test job and cross-target check jobs (aarch64-linux,
+  x86_64/aarch64-macos) in CI.
+- `cargo deny` license/ban/source policy (`deny.toml`); `--locked`
+  builds in CI.
+
 ## [0.1.0] — 2026-12-12
 
 Initial complete implementation.

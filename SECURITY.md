@@ -65,15 +65,24 @@ Known redaction gaps (documented, not hidden):
 
 ## Dependencies
 
-`cargo audit` was run against the committed `Cargo.lock`
-(2026-12-12): **no vulnerabilities**; two *unmaintained* warnings —
-`chrono` (RUSTSEC-2026-0543) and `unsafe-libyaml` (transitive via
-`serde_yaml`, RUSTSEC-2024-0449). Both are accepted consciously:
-chrono is replaced only with a churnful migration to `time` for no
-functional gain, and serde_yaml's libyaml port is a parser for
-*operator-supplied policy files* (trusted configuration, not log
-data). Note our own "no unsafe" guarantee covers Sift's code, not
-every transitive dependency's internals.
+Supply-chain policy is enforced by `cargo deny` (see `deny.toml`) plus
+`cargo audit`, both as **required CI gates** (no `continue-on-error`):
+vulnerabilities, yanked crates, and *any* unmaintained crate fail the
+build. Advisory exceptions, if ever needed, must be explicit
+`[[advisories.ignore]]` entries with a reason and an expiry date —
+currently there are **zero exceptions**. License allow-list, wildcard
+bans, and crates.io-only sources are likewise enforced; releases build
+with `--locked` against the committed `Cargo.lock` and ship a
+CycloneDX SBOM.
+
+Resolved 2026-12-12 (hardening round): `chrono` (RUSTSEC-2026-0543,
+unmaintained) migrated to **`jiff`** (the maintainer-recommended
+successor), and deprecated `serde_yaml` + `unsafe-libyaml`
+(RUSTSEC-2024-0449) replaced by **`yaml-rust2`** behind a strict
+bounded decoder. `cargo audit` and `cargo deny check` are both fully
+clean (0 advisories, 0 unmaintained). Our own "no unsafe" guarantee
+covers Sift's code (`#![forbid(unsafe_code)]`); remaining transitive
+dependencies are pure-Rust mainstream crates.
 
 This is a local tool; please open an issue on the repository with a
 minimal reproducer (crafted log lines are ideal — they cannot contain

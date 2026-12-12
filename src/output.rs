@@ -17,9 +17,9 @@ fn clip(s: &str, n: usize) -> String {
     }
 }
 
-fn fmt_ts(ts: Option<chrono::DateTime<chrono::Utc>>) -> String {
+fn fmt_ts(ts: Option<jiff::Timestamp>) -> String {
     match ts {
-        Some(t) => t.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        Some(t) => t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
         None => "-".to_string(),
     }
 }

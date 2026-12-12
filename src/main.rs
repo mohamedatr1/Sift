@@ -154,16 +154,15 @@ impl FilterArgs {
         span_id: Option<String>,
         request_id: Option<String>,
     ) -> Result<Filter, SiftError> {
-        let parse_ts = |opt: &Option<String>,
-                        flag: &str|
-         -> Result<Option<chrono::DateTime<chrono::Utc>>, SiftError> {
-            match opt {
-                None => Ok(None),
-                Some(s) => parse_timestamp_str(s).map(Some).ok_or_else(|| {
-                    SiftError::InvalidArgument(format!("cannot parse {flag} timestamp: {s:?}"))
-                }),
-            }
-        };
+        let parse_ts =
+            |opt: &Option<String>, flag: &str| -> Result<Option<jiff::Timestamp>, SiftError> {
+                match opt {
+                    None => Ok(None),
+                    Some(s) => parse_timestamp_str(s).map(Some).ok_or_else(|| {
+                        SiftError::InvalidArgument(format!("cannot parse {flag} timestamp: {s:?}"))
+                    }),
+                }
+            };
         Ok(Filter {
             min_level: self.level.as_ref().map(|s| Severity::parse(s)).filter(|_| {
                 // --level with an unrecognized value is a usage error, not a silent no-op.
@@ -467,8 +466,8 @@ fn run(cli: Cli) -> Result<(), SiftError> {
                                 w.services.iter().map(|(k, v)| format!("{k}={v}")).collect();
                             println!(
                                 "{} .. {} errors={} {}",
-                                w.start.format("%Y-%m-%dT%H:%M:%SZ"),
-                                w.end.format("%Y-%m-%dT%H:%M:%SZ"),
+                                w.start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                w.end.strftime("%Y-%m-%dT%H:%M:%SZ"),
                                 w.error_count,
                                 svcs.join(" ")
                             );
@@ -499,8 +498,8 @@ fn run(cli: Cli) -> Result<(), SiftError> {
                             w.services.iter().map(|(k, v)| format!("{k}={v}")).collect();
                         println!(
                             "{},{},{},{}",
-                            w.start.format("%Y-%m-%dT%H:%M:%SZ"),
-                            w.end.format("%Y-%m-%dT%H:%M:%SZ"),
+                            w.start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            w.end.strftime("%Y-%m-%dT%H:%M:%SZ"),
                             w.error_count,
                             svcs.join(";")
                         );

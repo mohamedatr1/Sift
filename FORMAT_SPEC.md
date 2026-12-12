@@ -126,6 +126,16 @@ linear-time `regex` engine with a 1 MiB compiled-size cap and an 8 KiB
 source cap. Invalid YAML/regex/version is a usage error (exit 2) —
 never a crash, never a silent fallback to no redaction.
 
+**Policy parsing strictness (hardening round).** Policies are parsed
+with hard resource bounds: ≤ 256 KiB document, nesting depth ≤ 32,
+≤ 100 000 YAML events, exactly one document. Duplicate mapping keys
+are **rejected**, YAML aliases are **rejected**, unknown fields at any
+level are **rejected**, and every field's type is checked exactly.
+(Previously, duplicates/unknown fields were silently tolerated by the
+older YAML stack; strictness is an intentional behavior change —
+see DECISIONS/0005.) Error messages name field paths only, never
+policy values.
+
 **Limits.** Pattern-based redaction cannot detect every secret or
 every form of PII. Redacted output is not anonymous. See SECURITY.md.
 
@@ -168,6 +178,10 @@ place. Raw source logs are never copied into a bundle.
   incident_threshold, files[{name,bytes,total_records,parsed_records,
   malformed_records,invalid_utf8_records,too_long_records}],
   diagnostics[{file,line_no,reason}]` (≤50, content-free).
+  `service_distribution`/`host_distribution` hold at most
+  `--max-cardinality` named keys; overflow folds into an `"__other__"`
+  key (totals preserved, `cardinality_overflow` set). All timestamps
+  serialize as RFC 3339 strings with `Z` (e.g. `2026-01-15T10:30:00Z`).
 - Event JSON/JSONL: `LogEvent` — `timestamp?` (RFC 3339), `timestamp_raw?,
   severity, level_raw?, message, service?, host?, trace_id?, span_id?,
   request_id?, error_type?, fields{}, source, line_no, format,

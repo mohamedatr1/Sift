@@ -152,6 +152,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ev.severity, Severity::Error);
-        assert_eq!(ev.timestamp.unwrap().timestamp(), 1768479000);
+        assert_eq!(ev.timestamp.unwrap().as_second(), 1768479000);
     }
 }

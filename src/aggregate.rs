@@ -7,7 +7,7 @@
 //! This tradeoff is documented in ARCHITECTURE.md and surfaced in every
 //! report, never hidden.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -20,10 +20,10 @@ pub struct ErrorStat {
     pub count: u64,
     /// First occurrence.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_seen: Option<DateTime<Utc>>,
+    pub first_seen: Option<Timestamp>,
     /// Last occurrence.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_seen: Option<DateTime<Utc>>,
+    pub last_seen: Option<Timestamp>,
     /// Services observed with this error (bounded, sorted).
     pub services: Vec<String>,
 }
@@ -34,9 +34,9 @@ pub struct ErrorStat {
 #[derive(Debug, Clone, Serialize)]
 pub struct IncidentWindow {
     /// Window start (UTC).
-    pub start: DateTime<Utc>,
+    pub start: Timestamp,
     /// Window end (UTC, end of the last bucket + bucket width).
-    pub end: DateTime<Utc>,
+    pub end: Timestamp,
     /// Error-severity-or-higher events in the window.
     pub error_count: u64,
     /// Per-service error counts in the window (sorted keys).
@@ -157,12 +157,18 @@ pub struct Aggregator {
     too_long: u64,
     skipped_empty: u64,
     bytes: u64,
+    // severity/formats keys come from fixed enums (8 / 3 variants):
+    // inherently bounded. services/hosts are input-controlled strings
+    // and are capped at max_cardinality keys with overflow folded
+    // into `*_other` (surfaced as "__other__" in the report).
     severity: BTreeMap<String, u64>,
     services: BTreeMap<String, u64>,
     hosts: BTreeMap<String, u64>,
+    services_other: u64,
+    hosts_other: u64,
     formats: BTreeMap<String, u64>,
-    time_min: Option<DateTime<Utc>>,
-    time_max: Option<DateTime<Utc>>,
+    time_min: Option<Timestamp>,
+    time_max: Option<Timestamp>,
     top_errors: HashMap<String, ErrorStat>,
     traces: HashSet<String>,
     requests: HashSet<String>,
@@ -191,18 +197,20 @@ pub struct ScanReport {
     pub bytes_read: u64,
     /// Severity distribution.
     pub severity_distribution: BTreeMap<String, u64>,
-    /// Service distribution.
+    /// Service distribution. Bounded to the cardinality cap distinct
+    /// keys; counts beyond the cap fold into "__other__" (with
+    /// `cardinality_overflow` set) so the total is never lost.
     pub service_distribution: BTreeMap<String, u64>,
-    /// Host distribution.
+    /// Host distribution (same bounding contract as services).
     pub host_distribution: BTreeMap<String, u64>,
     /// Format distribution.
     pub format_distribution: BTreeMap<String, u64>,
     /// Earliest parsed timestamp.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub time_min: Option<DateTime<Utc>>,
+    pub time_min: Option<Timestamp>,
     /// Latest parsed timestamp.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub time_max: Option<DateTime<Utc>>,
+    pub time_max: Option<Timestamp>,
     /// Top recurring errors (count desc, message asc).
     pub top_errors: Vec<ErrorStat>,
     /// Distinct trace ids (subject to cardinality cap).
@@ -241,6 +249,8 @@ impl Aggregator {
             severity: BTreeMap::new(),
             services: BTreeMap::new(),
             hosts: BTreeMap::new(),
+            services_other: 0,
+            hosts_other: 0,
             formats: BTreeMap::new(),
             time_min: None,
             time_max: None,
@@ -288,6 +298,49 @@ impl Aggregator {
         *e += 1;
     }
 
+    /// Bounded variant for input-controlled keys (service/host):
+    /// admits up to `cap` distinct keys; beyond that, counts fold into
+    /// `other` (reported as "__other__") and the caller flags overflow.
+    /// Returns true when the count was folded.
+    fn bump_bounded(
+        map: &mut BTreeMap<String, u64>,
+        other: &mut u64,
+        key: &str,
+        cap: usize,
+    ) -> bool {
+        if let Some(e) = map.get_mut(key) {
+            *e += 1;
+            false
+        } else if map.len() < cap {
+            map.insert(key.to_string(), 1);
+            false
+        } else {
+            *other += 1;
+            true
+        }
+    }
+
+    /// Merge `count` for `key` into a bounded distribution.
+    /// Returns true when folded into `other`.
+    fn merge_count(
+        map: &mut BTreeMap<String, u64>,
+        other: &mut u64,
+        key: String,
+        count: u64,
+        cap: usize,
+    ) -> bool {
+        if let Some(e) = map.get_mut(&key) {
+            *e += count;
+            false
+        } else if map.len() < cap {
+            map.insert(key, count);
+            false
+        } else {
+            *other += count;
+            true
+        }
+    }
+
     /// Feed one parsed event.
     pub fn add_event(&mut self, ev: &crate::event::LogEvent) {
         self.total += 1;
@@ -295,10 +348,24 @@ impl Aggregator {
         Self::bump(&mut self.severity, ev.severity.as_str());
         Self::bump(&mut self.formats, ev.format.as_str());
         if let Some(s) = &ev.service {
-            Self::bump(&mut self.services, s);
+            if Self::bump_bounded(
+                &mut self.services,
+                &mut self.services_other,
+                s,
+                self.max_cardinality,
+            ) {
+                self.cardinality_overflow = true;
+            }
         }
         if let Some(h) = &ev.host {
-            Self::bump(&mut self.hosts, h);
+            if Self::bump_bounded(
+                &mut self.hosts,
+                &mut self.hosts_other,
+                h,
+                self.max_cardinality,
+            ) {
+                self.cardinality_overflow = true;
+            }
         }
         if let Some(ts) = ev.timestamp {
             self.time_min = Some(self.time_min.map_or(ts, |m| m.min(ts)));
@@ -351,7 +418,7 @@ impl Aggregator {
                 self.cardinality_overflow = true;
             }
             if let Some(ts) = ev.timestamp {
-                let bucket = ts.timestamp().div_euclid(self.window_secs) * self.window_secs;
+                let bucket = ts.as_second().div_euclid(self.window_secs) * self.window_secs;
                 if self.buckets.contains_key(&bucket) || self.buckets.len() < self.max_cardinality {
                     let b = self.buckets.entry(bucket).or_default();
                     b.errors += 1;
@@ -381,11 +448,35 @@ impl Aggregator {
         for (k, v) in other.severity {
             *self.severity.entry(k).or_insert(0) += v;
         }
+        self.services_other += other.services_other;
+        if other.services_other > 0 {
+            self.cardinality_overflow = true;
+        }
         for (k, v) in other.services {
-            *self.services.entry(k).or_insert(0) += v;
+            if Self::merge_count(
+                &mut self.services,
+                &mut self.services_other,
+                k,
+                v,
+                self.max_cardinality,
+            ) {
+                self.cardinality_overflow = true;
+            }
+        }
+        self.hosts_other += other.hosts_other;
+        if other.hosts_other > 0 {
+            self.cardinality_overflow = true;
         }
         for (k, v) in other.hosts {
-            *self.hosts.entry(k).or_insert(0) += v;
+            if Self::merge_count(
+                &mut self.hosts,
+                &mut self.hosts_other,
+                k,
+                v,
+                self.max_cardinality,
+            ) {
+                self.cardinality_overflow = true;
+            }
         }
         for (k, v) in other.formats {
             *self.formats.entry(k).or_insert(0) += v;
@@ -482,9 +573,9 @@ impl Aggregator {
                             .then_with(|| a.message.cmp(&b.message))
                     });
                     tops.truncate(10);
-                    let start_dt = DateTime::<Utc>::from_timestamp(start, 0).unwrap_or_default();
-                    let end_dt = DateTime::<Utc>::from_timestamp(last_bucket + window_secs, 0)
-                        .unwrap_or_default();
+                    let start_dt = Timestamp::from_second(start).unwrap_or(Timestamp::UNIX_EPOCH);
+                    let end_dt = Timestamp::from_second(last_bucket + window_secs)
+                        .unwrap_or(Timestamp::UNIX_EPOCH);
                     out.push(IncidentWindow {
                         start: start_dt,
                         end: end_dt,
@@ -544,6 +635,16 @@ impl Aggregator {
                 .then_with(|| a.message.cmp(&b.message))
         });
         top_errors.truncate(top_k);
+        // Surface folded overflow counts under "__other__" (visible,
+        // never silently dropped; see cardinality_overflow flag).
+        let mut services = self.services;
+        if self.services_other > 0 {
+            *services.entry("__other__".to_string()).or_insert(0) += self.services_other;
+        }
+        let mut hosts = self.hosts;
+        if self.hosts_other > 0 {
+            *hosts.entry("__other__".to_string()).or_insert(0) += self.hosts_other;
+        }
         ScanReport {
             total_records: self.total,
             parsed_records: self.parsed,
@@ -553,8 +654,8 @@ impl Aggregator {
             skipped_empty_lines: self.skipped_empty,
             bytes_read: self.bytes,
             severity_distribution: self.severity,
-            service_distribution: self.services,
-            host_distribution: self.hosts,
+            service_distribution: services,
+            host_distribution: hosts,
             format_distribution: self.formats,
             time_min: self.time_min,
             time_max: self.time_max,
@@ -581,7 +682,7 @@ mod tests {
         e.severity = sev;
         e.message = msg.to_string();
         e.service = Some("pay".to_string());
-        e.timestamp = DateTime::<Utc>::from_timestamp(ts_secs, 0);
+        e.timestamp = Timestamp::from_second(ts_secs).ok();
         e
     }
 
@@ -635,5 +736,51 @@ mod tests {
         let r = a.finalize(10);
         assert!(r.cardinality_overflow);
         assert_eq!(r.distinct_trace_ids, 2);
+    }
+
+    #[test]
+    fn service_and_host_distributions_are_bounded_with_other_bucket() {
+        let mut a = Aggregator::new(2, 300, 5);
+        for i in 0..6 {
+            let mut e = ev(Severity::Info, "x", 1000);
+            e.service = Some(format!("svc-{i}"));
+            e.host = Some(format!("host-{i}"));
+            a.add_event(&e);
+        }
+        // Repeat an admitted key: must keep counting exactly.
+        let mut e = ev(Severity::Info, "x", 1000);
+        e.service = Some("svc-0".to_string());
+        a.add_event(&e);
+        let r = a.finalize(10);
+        assert!(r.cardinality_overflow);
+        // At most cap named keys + the __other__ fold bucket.
+        assert!(r.service_distribution.len() <= 3);
+        assert!(r.host_distribution.len() <= 3);
+        assert_eq!(r.service_distribution.get("__other__"), Some(&4));
+        assert_eq!(r.host_distribution.get("__other__"), Some(&4));
+        assert_eq!(r.service_distribution.get("svc-0"), Some(&2));
+        // Nothing is lost: folded + named counts sum to the event count.
+        let svc_total: u64 = r.service_distribution.values().sum();
+        assert_eq!(svc_total, 7);
+    }
+
+    #[test]
+    fn bounded_distributions_merge_respects_cap() {
+        let mut a = Aggregator::new(2, 300, 5);
+        let mut ea = ev(Severity::Info, "x", 1000);
+        ea.service = Some("a".to_string());
+        a.add_event(&ea);
+        let mut b = Aggregator::new(2, 300, 5);
+        for s in ["b", "c", "d"] {
+            let mut e = ev(Severity::Info, "x", 1000);
+            e.service = Some(s.to_string());
+            b.add_event(&e);
+        }
+        a.merge(b);
+        let r = a.finalize(10);
+        assert!(r.cardinality_overflow);
+        assert!(r.service_distribution.len() <= 3);
+        let total: u64 = r.service_distribution.values().sum();
+        assert_eq!(total, 4);
     }
 }

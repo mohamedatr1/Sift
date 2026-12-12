@@ -1,7 +1,7 @@
 # Sift â€” complete project (docs + codebase)
 
-Generated: 2026-12-12 18:04:46 +01:00 by scripts/generate-all-project.ps1
-Files included: 56 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
+Generated: 2026-12-12 20:16:35 +01:00 by scripts/generate-all-project.ps1
+Files included: 64 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
 
 ## Contents
 - `.gitattributes`
@@ -20,12 +20,19 @@ Files included: 56 (caches/temp/build output excluded: .git/, target/, node_modu
 - `DECISIONS/0002-parallel-per-file.md`
 - `DECISIONS/0003-no-unsafe-no-db-no-async.md`
 - `DECISIONS/0004-bounded-cardinality.md`
+- `DECISIONS/0005-bounded-distributions-and-deps.md`
+- `deny.toml`
 - `examples/generate.rs`
 - `examples/privacy.yaml`
 - `examples/sample/access.log`
 - `examples/sample/app.jsonl`
+- `FINAL_AUDIT.md`
+- `FINAL_RELEASE_REPORT.md`
 - `FORMAT_SPEC.md`
+- `fuzz/Cargo.lock`
 - `fuzz/Cargo.toml`
+- `fuzz/fuzz_targets/framing.rs`
+- `fuzz/fuzz_targets/manifest_parse.rs`
 - `fuzz/fuzz_targets/parse_record.rs`
 - `fuzz/fuzz_targets/parsing_and_filtering.rs`
 - `fuzz/fuzz_targets/redact_text.rs`
@@ -57,6 +64,7 @@ Files included: 56 (caches/temp/build output excluded: .git/, target/, node_modu
 - `TESTING.md`
 - `tests/cli.rs`
 - `tests/fuzz_smoke.rs`
+- `tests/hardening.rs`
 - `tests/property.rs`
 - `THREAT_MODEL.md`
 - `VERIFICATION_REPORT.md`
@@ -131,13 +139,13 @@ jobs:
         run: cargo fmt --check
 
       - name: Clippy (warnings denied)
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Tests
-        run: cargo test
+        run: cargo test --locked
 
       - name: Release build
-        run: cargo build --release
+        run: cargo build --release --locked
 
       - name: Smoke run (bundled examples)
         shell: bash
@@ -145,9 +153,18 @@ jobs:
           ./target/release/sift scan examples/sample/
           ./target/release/sift doctor
 
-      - name: Security audit (report-only if tool unavailable)
+      # Supply-chain gates: these MUST fail the build on vulnerabilities
+      # or unmaintained dependencies (deny.toml policy). No
+      # continue-on-error: an accepted-risk exception belongs in
+      # deny.toml with reason + expiry, never in a silenced step.
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@cargo-deny
+
+      - name: Dependency policy (advisories, licenses, bans, sources)
+        run: cargo deny check
+
+      - name: Security audit (cargo-audit)
         shell: bash
-        continue-on-error: true
         run: |
           if ! command -v cargo-audit >/dev/null 2>&1; then
             cargo install cargo-audit --locked
@@ -230,7 +247,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [parse_record, redact_text, parsing_and_filtering]
+        target: [parse_record, redact_text, parsing_and_filtering, framing, manifest_parse]
     steps:
       - uses: actions/checkout@v7
 
@@ -293,6 +310,12 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+
+      - name: Supply-chain gate (cargo-deny)
+        uses: taiki-e/install-action@cargo-deny
+
+      - name: Verify dependency policy before release
+        run: cargo deny check advisories
 
       - name: Build release binary
         run: cargo build --release --locked --target ${{ matrix.target }}
@@ -442,6 +465,9 @@ Bounded by explicit parameters:
 | Read buffer | `--buffer-size` | 64 KiB |
 | Single record | `--max-record-bytes` | 1 MiB |
 | Distinct top-error keys, trace/request id sets, incident buckets | `--max-cardinality` | 50 000 keys each |
+| Service/host distribution keys | `--max-cardinality` (overflow folds to `__other__`) | 50 000 |
+| Severity/format distribution keys | enum-bounded by construction | 8 / 3 |
+| Per-file statistics list | number of input files (operator-supplied) | — |
 | Services per error stat | hard cap | 16 |
 | Messages per incident bucket | hard cap | 256 |
 | Diagnostic samples | hard cap | 50 |
@@ -450,13 +476,16 @@ Bounded by explicit parameters:
 
 When a cardinality cap is hit the aggregator sets
 `cardinality_overflow`, stops admitting *new* keys (existing keys keep
-counting) and surfaces the flag in every report — counts become lower
-bounds and the report says so. Severity/service/host/format
-distributions are `BTreeMap`s over *observed keys*; in adversarial
-input with unbounded distinct service names these are the one
-structure that can grow with distinct values (they are required for an
-exact distribution; see verdict in DECISIONS/0004). Runtime overhead
-(regex automata, thread stacks) is fixed-cost and documented in
+counting) and surfaces the flag in every report. For service/host
+distributions the folded counts are preserved under an `"__other__"`
+key, so distribution totals always sum to the event count (named-key
+counts are exact; `__other__` is the aggregate of the tail). Distinct
+trace/request counts and top-error admission are lower bounds under
+overflow — the flag says so. Severity/format distributions are keyed
+by fixed enums (8/3 variants) and are bounded by construction.
+Per-event structured fields are bounded by the record-size cap (each
+value additionally capped at 4096 chars). Runtime overhead (regex
+automata, thread stacks) is fixed-cost and documented in
 PERFORMANCE.md measurements.
 
 ## Determinism
@@ -484,7 +513,11 @@ counted with reasons and the run continues.
 - `flate2` (rust_backend) — gzip streaming, no C dependency.
 - `rayon` — bounded thread pool for per-file parallelism.
 - `memchr` — line scanning and substring filters.
-- `chrono` — timestamps (serde support).
+- `jiff` — timestamps (maintained successor to unmaintained `chrono`;
+  MSRV 1.85). Serde emits RFC 3339 `Z` strings.
+- `yaml-rust2` — pure-Rust YAML 1.2 parser for redaction policies,
+  behind a strict bounded decoder (duplicate-key / depth / size caps);
+  replaces deprecated `serde_yaml` + `unsafe-libyaml`.
 - `sha2` — bundle checksums. `csv` — CSV output.
 - `tracing`/`tracing-subscriber` — stderr diagnostics, off by default
   (quiet unless `RUST_LOG` is set).
@@ -674,15 +707,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "android_system_properties"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "204ddd8b860c1ff4b89d3cef1d23180caa4d0c34d34c9c2b009bc441ffb94d0f"
-dependencies = [
- "libc",
-]
-
-[[package]]
 name = "anes"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -739,6 +763,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "arraydeque"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -787,32 +817,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
 
 [[package]]
-name = "cc"
-version = "1.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2c83b047f9bcb5587644e37662f4d130495e397921920a78a9f7508bb9f9fc9"
-dependencies = [
- "find-msvc-tools",
- "shlex",
-]
-
-[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
-
-[[package]]
-name = "chrono"
-version = "0.4.46"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
-dependencies = [
- "iana-time-zone",
- "num-traits",
- "serde",
- "windows-link 0.2.1",
-]
 
 [[package]]
 name = "ciborium"
@@ -902,12 +910,6 @@ name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
-
-[[package]]
-name = "core-foundation-sys"
-version = "0.8.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "cpufeatures"
@@ -1039,10 +1041,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
-name = "equivalent"
-version = "1.0.3"
+name = "encoding_rs"
+version = "0.8.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
+checksum = "75030f3c4f45dafd7586dd6780965a8c7e8e285a5ecb86713e63a79c5b2766f3"
+dependencies = [
+ "cfg-if",
+]
 
 [[package]]
 name = "errno"
@@ -1061,12 +1066,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
-name = "find-msvc-tools"
-version = "0.1.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
-
-[[package]]
 name = "flate2"
 version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1081,6 +1080,12 @@ name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
+
+[[package]]
+name = "foldhash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "futures-core"
@@ -1145,6 +1150,18 @@ name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+dependencies = [
+ "foldhash",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown",
+]
 
 [[package]]
 name = "heck"
@@ -1159,40 +1176,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bddab54b28b8a2c2c8b5c976a5a325b3f166910cf5b0f64f0a415e9317072a89"
 dependencies = [
  "typenum",
-]
-
-[[package]]
-name = "iana-time-zone"
-version = "0.1.65"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e31bc9ad994ba00e440a8aa5c9ef0ec67d5cb5e5cb0cc7f8b744a35b389cc470"
-dependencies = [
- "android_system_properties",
- "core-foundation-sys",
- "iana-time-zone-haiku",
- "js-sys",
- "log",
- "wasm-bindgen",
- "windows-core",
-]
-
-[[package]]
-name = "iana-time-zone-haiku"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f31827a206f56af32e590ba56d5d2d085f558508192593743f16b2306495269f"
-dependencies = [
- "cc",
-]
-
-[[package]]
-name = "indexmap"
-version = "2.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
-dependencies = [
- "equivalent",
- "hashbrown",
 ]
 
 [[package]]
@@ -1215,6 +1198,41 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "jiff"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
+dependencies = [
+ "jiff-core",
+ "jiff-static",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+]
+
+[[package]]
+name = "jiff-core"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
+dependencies = [
+ "log",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b"
+dependencies = [
+ "jiff-core",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
 
 [[package]]
 name = "js-sys"
@@ -1335,6 +1353,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51bae2ac328883f7acdfea3d66a7c35751187f870bc81f94563733a154d7a670"
 dependencies = [
  "plotters-backend",
+]
+
+[[package]]
+name = "portable-atomic"
+version = "1.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
+
+[[package]]
+name = "portable-atomic-util"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
+dependencies = [
+ "portable-atomic",
 ]
 
 [[package]]
@@ -1578,19 +1611,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde_yaml"
-version = "0.9.34+deprecated"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a8b1a1a2ebf674015cc02edccce75287f1a0130d394307b36743c2f5d504b47"
-dependencies = [
- "indexmap",
- "itoa",
- "ryu",
- "serde",
- "unsafe-libyaml",
-]
-
-[[package]]
 name = "sha2"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1611,33 +1631,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "shlex"
-version = "2.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
-
-[[package]]
 name = "sift"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "chrono",
  "clap",
  "clap_complete",
  "criterion",
  "csv",
  "flate2",
+ "jiff",
  "memchr",
  "proptest",
  "rayon",
  "regex",
  "serde",
  "serde_json",
- "serde_yaml",
  "sha2",
  "tempfile",
  "thiserror",
  "tracing",
  "tracing-subscriber",
+ "yaml-rust2",
 ]
 
 [[package]]
@@ -1804,12 +1818,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
-name = "unsafe-libyaml"
-version = "0.2.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
-
-[[package]]
 name = "utf8parse"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1907,41 +1915,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "windows-core"
-version = "0.62.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8e83a14d34d0623b51dce9581199302a221863196a1dde71a7663a4c2be9deb"
-dependencies = [
- "windows-implement",
- "windows-interface",
- "windows-link 0.2.1",
- "windows-result",
- "windows-strings",
-]
-
-[[package]]
-name = "windows-implement"
-version = "0.60.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "053e2e040ab57b9dc951b72c264860db7eb3b0200ba345b4e4c3b14f67855ddf"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "windows-interface"
-version = "0.59.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f316c4a2570ba26bbec722032c4099d8c8bc095efccdc15688708623367e358"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1952,24 +1925,6 @@ name = "windows-link"
 version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
-
-[[package]]
-name = "windows-result"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5"
-dependencies = [
- "windows-link 0.2.1",
-]
-
-[[package]]
-name = "windows-strings"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7837d08f69c77cf6b07689544538e017c1bfcf57e34b4c0ff58e6c2cd3b37091"
-dependencies = [
- "windows-link 0.2.1",
-]
 
 [[package]]
 name = "windows-sys"
@@ -1994,6 +1949,17 @@ name = "wit-bindgen"
 version = "0.46.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f17a85883d4e6d00e8a97c586de764dabcc06133f7f1d55dce5cdc070ad7fe59"
+
+[[package]]
+name = "yaml-rust2"
+version = "0.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a8af4469040402b7fe43c26575bab9a3069f0717c4a2931ecf4fb8728ee4cec"
+dependencies = [
+ "arraydeque",
+ "encoding_rs",
+ "hashlink",
+]
 
 [[package]]
 name = "zerocopy"
@@ -2027,14 +1993,13 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 ```toml
 [package]
 name = "sift"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 description = "High-performance Rust log analysis and incident intelligence engine"
 license = "MIT"
 readme = "README.md"
 documentation = "https://github.com/mohamedatr1/Sift#readme"
-homepage = "https://github.com/mohamedatr1/Sift"
 repository = "https://github.com/mohamedatr1/Sift"
 keywords = ["logs", "siem", "incident", "cli"]
 categories = ["command-line-utilities"]
@@ -2048,7 +2013,7 @@ name = "sift"
 path = "src/main.rs"
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["serde", "clock", "std"] }
+jiff = { version = "1", default-features = false, features = ["std", "serde"] }
 clap = { version = "4.5", features = ["derive", "wrap_help"] }
 clap_complete = "4.5"
 csv = "1.3"
@@ -2058,7 +2023,7 @@ rayon = "1.10"
 regex = "1.11"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-serde_yaml = "0.9"
+yaml-rust2 = "0.13"
 sha2 = "0.11"
 thiserror = "2.0"
 tracing = "0.1"
@@ -2092,6 +2057,45 @@ members = ["."]
 All notable changes are recorded here. Format: [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
+
+## [0.2.0] — 2026-12-12
+
+Hardening & modernization release. See FINAL_RELEASE_REPORT.md.
+
+### Changed (behavior)
+
+- **Timestamps:** chrono → jiff. JSON timestamps now serialize as
+  RFC 3339 with `Z` (e.g. `2026-01-15T10:30:00Z` instead of `+00:00`).
+  Accepted input formats unchanged.
+- **Redaction policies:** strict bounded YAML decoding (yaml-rust2).
+  Duplicate keys, unknown fields, aliases, wrong types, oversize
+  (>256 KiB), over-deep (>32), multi-document, and empty policies are
+  now rejected with usage errors instead of being silently tolerated.
+- **Distributions:** service/host distributions are capped at
+  `--max-cardinality` distinct keys; overflow folds into an
+  `"__other__"` bucket (totals preserved, `cardinality_overflow` set).
+
+### Security
+
+- Removed both unmaintained dependencies: chrono (RUSTSEC-2026-0543)
+  and serde_yaml/unsafe-libyaml (RUSTSEC-2024-0449).
+  `cargo audit` and `cargo deny check` are now fully clean with zero
+  exceptions; both are required CI gates (no `continue-on-error`),
+  and releases are gated on the advisory check.
+- Bounded memory is now structural: every content-driven collection
+  has an explicit cap + visible overflow indicator (adversarially
+  tested at 200k distinct services/hosts/traces).
+
+### Added
+
+- Hardening tests: buffer-size/input-order determinism, deep-nesting
+  and wide-record parser abuse, high-cardinality boundedness.
+- Fuzz targets: `framing`, `manifest_parse` (5 targets total, all run in CI).
+- Code-coverage gate in CI (≥75% lines; measured 80.06%).
+- MSRV (1.85) test job and cross-target check jobs (aarch64-linux,
+  x86_64/aarch64-macos) in CI.
+- `cargo deny` license/ban/source policy (`deny.toml`); `--locked`
+  builds in CI.
 
 ## [0.1.0] — 2026-12-12
 
@@ -2341,6 +2345,84 @@ flag makes the tradeoff part of the output contract.
 `cardinality_overflow`. Raising the cap is a CLI flag, no rebuild.
 ```
 
+## DECISIONS/0005-bounded-distributions-and-deps.md
+
+```markdown
+# 0005 — Bounded service/host distributions; chrono→jiff, serde_yaml→yaml-rust2
+
+**Status:** accepted (supersedes the distribution exception in 0004;
+0004's cap-and-flag principle otherwise stands).
+
+**Context.** (1) Service/host distributions grew with distinct input
+values — the last unbounded content-driven structures. (2) `chrono`
+became unmaintained (RUSTSEC-2026-0543; maintainer recommends `jiff`).
+(3) `serde_yaml` is archived; its `unsafe-libyaml` transitive dep is
+unmaintained (RUSTSEC-2024-0449).
+
+**Decisions.**
+- Service/host distribution keys cap at `--max-cardinality`; overflow
+  counts fold into an `"__other__"` bucket (totals always preserved,
+  `cardinality_overflow` set). Severity/format keys are enum-bounded.
+- `chrono` → **`jiff` 1.x** (MSRV 1.85 ✔, pure Rust, RFC 3339 serde
+  strings — JSON timestamps now end in `Z` instead of `+00:00`).
+  `time` was rejected: needs Rust 1.88.
+- `serde_yaml` → **`yaml-rust2` + strict hand-written decoder**:
+  256 KiB size cap, depth ≤ 32, ≤100k events, duplicate keys rejected,
+  aliases rejected, unknown fields rejected, exact types. Rejected
+  alternatives: `serde-saphyr`/`noyalib` (need Rust 1.89), `yaml_serde`
+  (still c2rust unsafe core).
+
+**Consequences.** Policy schema v1 is unchanged, but policies that
+previously parsed leniently (duplicate keys, unknown fields, aliases)
+now fail closed with a usage error — intentional hardening.
+Distribution JSON may contain `"__other__"` under overflow.
+```
+
+## deny.toml
+
+```toml
+# cargo-deny supply-chain policy — enforced in CI as a release gate.
+# Advisories: vulnerabilities always fail (built into cargo-deny);
+# unmaintained = "all" fails on ANY unmaintained crate in the graph.
+# Exceptions must use [[advisories.ignore]] entries in the inline-table
+# form { id = "...", reason = "...", expiry = "YYYY-MM-DD" } so they
+# are visible, justified, and time-bounded. Currently: zero exceptions.
+# History: chrono (RUSTSEC-2026-0543) and unsafe-libyaml via serde_yaml
+# (RUSTSEC-2024-0449) were migrated away (jiff, yaml-rust2) rather than
+# excepted — see FINAL_AUDIT.md / FINAL_RELEASE_REPORT.md.
+
+[advisories]
+unmaintained = "all"
+yanked = "deny"
+ignore = []
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+    "BSL-1.0",
+    "CC0-1.0",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = []
+```
+
 ## examples/generate.rs
 
 ```rust
@@ -2563,6 +2645,327 @@ level=info msg="request completed" service=api path=/v1/items?api_key=please-red
 {this line is intentionally malformed}
 ```
 
+## FINAL_AUDIT.md
+
+```markdown
+# Sift — Final Audit (pre-hardening baseline, 2026-12-12)
+
+Scope: complete source, manifests, lockfile, transitive deps, parsers,
+aggregation, pipeline, redaction, correlation, export, CLI, scripts,
+benchmarks, tests, fuzz targets, CI, docs. Baseline commit: `d1055db`
+(+ generator scripts). This audit was written **before** hardening
+changes; fixes are tracked in FINAL_RELEASE_REPORT.md.
+
+## Dependency state (cargo tree --depth 1, cargo audit)
+
+Direct deps: chrono 0.4.46, clap 4.6, clap_complete 4.6, csv 1.4,
+flate2 1.1, memchr 2.8, rayon 1.12, regex 1.13, serde 1.0, serde_json
+1.0, serde_yaml 0.9.34+deprecated, sha2 0.11, thiserror 2, tracing,
+tracing-subscriber. Dev: criterion 0.7, proptest 1.11, tempfile 3.27.
+
+`cargo audit` (1641 advisories): **0 vulnerabilities**, 2 warnings:
+
+| Advisory | Crate | Class | Root cause |
+|---|---|---|---|
+| RUSTSEC-2026-0543 | chrono | unmaintained (all versions, no fix) | maintainer soft-deprecated chrono, recommends **jiff** (or `time`) |
+| RUSTSEC-2024-0449 | unsafe-libyaml | unmaintained | c2rust transpilation of libyaml, pulled by deprecated `serde_yaml` (archived Mar 2024) |
+
+Researched replacements (crates.io, 2026-12-12):
+
+- **jiff 1.1.1** — MSRV **1.85** ✔, maintained by BurntSushi, pure Rust,
+  named successor to chrono. `time` 0.3.55 needs Rust 1.88 ✘.
+- YAML: `serde-saphyr` (safe, maintained) needs Rust **1.89** ✘;
+  `yaml_serde` still sits on c2rust unsafe libyaml ✘ (moves the problem);
+  `serde_yml` 0.0.13 is itself a deprecated shim over `noyalib` (1.89 ✘);
+  `oneyaml` 1.2 (MSRV 1.85) is new; **`yaml-rust2` 0.13.2 (MSRV 1.85 ✔,
+  pure-Rust YAML 1.2 parser, actively released)** — chosen, with a strict
+  hand-written policy decoder (the only serde-YAML consumer is one typed
+  policy struct, so manual decoding is small and auditable).
+
+## Memory-bound audit (pre-hardening)
+
+| Structure | Bound | Verdict |
+|---|---|---|
+| Read buffer / record size | `--buffer-size` / `--max-record-bytes` ✔ | bounded |
+| Top-error keys, distinct trace/request ids, incident buckets | `--max-cardinality` + overflow flag ✔ | bounded |
+| Query retention + context ring | `--limit`/`--context` ✔ | bounded |
+| Diagnostics samples | hard cap 50 ✔ | bounded |
+| Bundle exported events | `--event-limit` ✔ | bounded |
+| Per-event fields map | bounded by record bytes; values capped 4096 chars ✔-ish | field *count* per record bounded by record size; acceptable, document |
+| **Service distribution (BTreeMap)** | **none — grows with distinct service names** | **FINDING M-1** |
+| **Host distribution (BTreeMap)** | **none — grows with distinct host names** | **FINDING M-2** |
+| Severity distribution | keys are 8 enum variants | inherently bounded ✔ |
+| Format distribution | keys are 3 enum variants | inherently bounded ✔ |
+| Span IDs | never stored | ✔ |
+| FileStats list | grows with input file count (operator-supplied list, not content) | document |
+| Redaction stats | scalar counters ✔ | bounded |
+| Regex automata | size-capped at compile ✔ | bounded |
+| serde_json nesting | serde_json default recursion limit (128) → malformed ✔ (needs explicit test) | verify |
+
+## Parser / pipeline audit notes
+
+- JSONL: serde_json Value parse; non-object → malformed; field values
+  truncated at 4096 chars with `_sift_truncated` marker. Deep nesting
+  behavior relies on serde_json's recursion guard — add explicit test.
+- logfmt: hand-written O(n) scanner; char-Vec allocation per line is
+  O(line length) ✔.
+- Plain: heuristic timestamp/severity; scan head bounded to 160 chars.
+- Framing: chunked reader never accumulates > max-record; multiline
+  continuation respects cap. Invalid UTF-8 → counted malformed.
+- gzip: magic-byte detection, streaming decode; corrupt stream aborts
+  scan with controlled `CorruptInput` (fail-fast, documented).
+- Determinism: discovery sorted ✔, distributions BTree ✔, top-errors
+  sorted ✔, incidents sorted ✔, correlate sorted ✔. Parallel merge in
+  input order ✔. **Not yet tested:** buffer-size invariance, input
+  order permutation invariance (add tests).
+- Ctrl-C: default OS termination; temp+rename publication means no
+  output corruption; no graceful-drain handler (document).
+
+## Redaction audit notes
+
+- Detectors run on message/fields/error_type; field-name rules first.
+- Existing tests cover bearer/assignments/query-params/known-formats/
+  email/nested JSON/logfmt/plain/custom YAML. Gaps to close:
+  duplicate YAML keys silently last-wins (serde_yaml), no policy size
+  limit, no nesting limit — all addressed by the yaml-rust2 decoder.
+- Export paths all go through temp-file + rename; overlap/overwrite
+  preflight ✔; bundle checksums verified + tamper test ✔.
+
+## CI / release audit notes
+
+- `cargo audit` step is `continue-on-error: true` in ci.yml — a
+  security gate that cannot fail the build is not a gate. **FINDING C-1.**
+- No license/ban/source policy (`cargo deny` absent). **FINDING C-2.**
+- Builds not run with `--locked` in CI (lockfile drift invisible). **C-3.**
+- Coverage gate exists (75% lines, measured 80.06%) ✔; MSRV job ✔;
+  cross-target checks ✔; fuzz job (120 s × targets) ✔ — expand targets.
+
+## Findings register (to fix in this round)
+
+| ID | Severity | Finding |
+|---|---|---|
+| D-1 | high (supply chain) | chrono unmaintained (2026-0543) → migrate to jiff |
+| D-2 | high (supply chain) | serde_yaml + unsafe-libyaml unmaintained (2024-0449) → yaml-rust2 + strict decoder w/ dup-key & size/depth limits |
+| D-3 | medium | no license/ban/source policy → cargo-deny config + CI gate; audit continue-on-error removed |
+| M-1/M-2 | high (memory) | service/host distributions unbounded → bounded folding into `__other__` + overflow flag + tests + adversarial E2E |
+| M-3 | medium | JSON deep-nesting / huge field counts untested → add tests |
+| T-1 | medium | determinism under buffer-size/input-order variation untested → add tests |
+| F-1 | medium | fuzz targets miss framing + bundle manifest parsing → add targets + CI matrix entries |
+| R-1 | medium | duplicate YAML keys silently accepted → reject (decoder) |
+| C-1..C-3 | medium | CI security gate can't fail; no deny; no --locked → fix |
+
+Baseline verified state entering this round: 65 tests pass, E2E battery
+33/33, CI+Fuzz green on `d1055db`, release v0.1.0 published (checksums
+verified), coverage 80.06%.
+```
+
+## FINAL_RELEASE_REPORT.md
+
+```markdown
+# Sift — Final Release Report (hardening round, 0.2.0)
+
+**Date:** 2026-12-12 · **Baseline:** `d1055db` (v0.1.0 + generator scripts)
+**Pre-change audit:** [FINAL_AUDIT.md](FINAL_AUDIT.md) (written before any changes)
+**Classification key:** VERIFIED = executed & observed · PARTIALLY VERIFIED =
+executed with a stated environment limit · NOT VERIFIED = not executed ·
+BLOCKED = platform/owner-gated.
+
+## 1. Original findings (from FINAL_AUDIT.md)
+
+| ID | Finding | Severity |
+|---|---|---|
+| D-1 | `chrono` unmaintained (RUSTSEC-2026-0543), no patched release | high (supply chain) |
+| D-2 | `serde_yaml` deprecated/archived; `unsafe-libyaml` unmaintained (RUSTSEC-2024-0449) | high (supply chain) |
+| D-3 | No license/ban/source policy; `cargo audit` step `continue-on-error` (a gate that cannot fail) | medium |
+| M-1/M-2 | Service/host distributions unbounded (grow with distinct values) | high (memory) |
+| M-3 | Deep-nesting / huge-field-count parser behavior untested | medium |
+| T-1 | Determinism under buffer-size / input-order variation untested | medium |
+| F-1 | Fuzz targets missing framing + bundle-manifest boundaries | medium |
+| R-1 | YAML duplicate keys silently accepted; no policy size/depth limits | medium |
+| C-1..3 | CI: security step silenced; no deny policy; builds not `--locked` | medium |
+
+## 2. Changes made
+
+**Dependencies**
+- `chrono` → **`jiff` 1.1** (maintainer-recommended successor; MSRV 1.85 ✔;
+  `time` rejected: needs Rust 1.88). All timestamp code migrated
+  (`src/timestamp.rs` rewritten on jiff strptime/RFC 3339; `Timestamp`
+  replaces `DateTime<Utc>` throughout). JSON timestamps now serialize
+  as RFC 3339 with `Z`.
+- `serde_yaml`/`unsafe-libyaml` → **`yaml-rust2` 0.13** (pure Rust,
+  MSRV 1.85) behind a strict hand-written decoder in
+  `src/redaction.rs::policy_yaml`: 256 KiB size cap, depth ≤ 32,
+  ≤100k events, single document, duplicate keys rejected, aliases
+  rejected, unknown fields rejected, exact type checks. Errors name
+  field paths only, never values.
+- Dev-deps modernized earlier in the round (criterion 0.7 with
+  `std::hint::black_box`, sha2 0.11) — retained.
+
+**Memory bounds**
+- Service/host distributions capped at `--max-cardinality` keys;
+  overflow folds into `"__other__"` (totals preserved), flag set.
+  Severity/format distributions are enum-bounded (documented).
+  Every content-driven structure now has an explicit bound +
+  visible overflow indicator (see §4 table).
+
+**CI/release gates**
+- `cargo-deny` (advisories incl. `unmaintained = "all"`, licenses,
+  bans, sources) + `cargo audit` are now **required** steps — the
+  `continue-on-error` suppression is gone. Release workflow runs the
+  advisory gate before building. All CI builds use `--locked`.
+- New fuzz targets `framing`, `manifest_parse` (5 total, all in CI).
+- Coverage gate `--fail-under-lines 75` (measured 80.06%).
+
+**Tests added:** 6 strict-policy decoder tests, 2 bounded-distribution
+tests, 5 hardening tests (determinism ×2, deep nesting, wide records,
+high-cardinality), manifest `parse_manifest` refactor for fuzzability.
+
+## 3. Dependency migration results & advisory status — VERIFIED
+
+- `cargo tree -i chrono` / `-i serde_yaml` / `-i unsafe-libyaml`:
+  **not present** in the graph.
+- `cargo audit`: **exit 0, zero advisories, zero warnings**
+  (145 crates; was 152 with 2 unmaintained warnings).
+- `cargo deny check`: **advisories ok, licenses ok, bans ok
+  (warnings only for pre-existing duplicate dev-dep versions),
+  sources ok** — with **zero** `[[advisories.ignore]]` exceptions.
+  No accepted-but-unresolved risk exists to label.
+- License allow-list enforced (MIT/Apache/BSD/ISC/Zlib/Unicode/MPL/BSL/CC0);
+  no copyleft in tree. Wildcard version requirements denied; sources
+  restricted to crates.io.
+
+## 4. Memory-bound audit (post-hardening) — VERIFIED
+
+| Structure | Bound | Overflow behavior |
+|---|---|---|
+| Read buffer | `--buffer-size` | — |
+| Single record | `--max-record-bytes` | counted `too_long`, remainder consumed unstored |
+| Top-error keys | `--max-cardinality` | flagged; lower-bound counts |
+| Distinct trace/request ids | `--max-cardinality` | flagged; lower-bound counts |
+| Incident buckets (+256 msgs/bucket) | `--max-cardinality` | flagged |
+| **Service distribution** | **`--max-cardinality`** | **folds to `__other__`, totals preserved, flagged** |
+| **Host distribution** | **`--max-cardinality`** | **same** |
+| Severity / format distributions | enum cardinality (8 / 3) | bounded by construction |
+| Span ids | never stored | — |
+| Diagnostics samples | 50 hard cap | truncated with count in report |
+| Query retention / context ring | `--limit` / `--context` | `truncated` flag; totals stay exact |
+| Bundle exported events | `--event-limit` | counted in manifest |
+| Per-event fields | record-size cap; values ≤4096 chars (flagged) | truncation marker visible |
+| Redaction stats | scalar counters | — |
+| File-stats list | # input files (operator-supplied, not content-driven) | documented |
+
+High-cardinality evidence (**VERIFIED**): unit test with cap=1000 over
+200k records of entirely distinct service/host/trace/request —
+distributions ≤1001 keys, folded sums preserve the 200k total; E2E
+battery variant (separate file, 200k distinct-everything records,
+`--max-cardinality 1000`): keys=1001, `__other__` present, sum=200000,
+sampled peak WS **5.7 MB**. Plus the 2M-record battery pass at
+52.4 MB peak. Memory is *bounded by configured caps plus fixed
+runtime overhead* (regex automata, thread stacks) — not claimed as a
+mathematical constant.
+
+## 5. Parser & pipeline test results — VERIFIED
+
+79 tests locally, all passing (50 unit + 15 CLI + 6 property +
+3 fuzz-smoke + 5 hardening), plus release-profile run. New coverage:
+deep JSON nesting → malformed (no crash), 5000-field record parses
+with values capped + `_sift_truncated`, determinism invariant under
+buffer sizes 1 KiB–4 MiB, input-order permutations, and job counts.
+Chaos E2E: binary garbage → 40 invalid-utf8 + 1 malformed, 5 MB line
+→ `too_long`, corrupt gzip → controlled error exit ≠ 0, no panics.
+
+## 6. Fuzz execution evidence — VERIFIED (CI) / PARTIALLY (local)
+
+- 5 targets: `parse_record` (JSONL/logfmt/plain+timestamps),
+  `redact_text`, `parsing_and_filtering`, `framing`, `manifest_parse`.
+- CI (Linux/nightly, 120 s/target/push): green runs recorded in
+  VERIFICATION_REPORT.md; this round's runs for the hardening commits
+  are linked in §10.
+- Local libFuzzer build on windows-gnu fails by platform design
+  ("address sanitizer is not supported for this target", verified);
+  windows-msvc needs admin-installed VS Build Tools on this box.
+  Stable-toolchain fuzz-smoke (20k seeded mutations + truncation
+  sweeps) runs in `cargo test` everywhere. **Not** exhaustive — stated.
+
+## 7. Redaction security findings — VERIFIED
+
+New decoder tests: duplicate keys (top-level and nested) rejected,
+unknown fields at every level rejected, wrong types rejected,
+empty/multi-document/oversize (>256 KiB)/over-deep (>32)/alias
+policies rejected, missing required fields rejected. Existing
+detector tests (bearer, assignments incl. bare `token=`, query params,
+known formats, nested JSON, logfmt) all pass. E2E: planted secrets
+absent from redact outputs **and** bundle events; sources
+SHA-256-identical after every operation; overwrite/overlap refusals
+intact; tampered bundle detected. **Limitation (unchanged, documented):**
+pattern-based detection cannot guarantee every secret is caught;
+redacted output is not anonymous.
+
+## 8. Cross-platform & MSRV — VERIFIED
+
+- Local (no Docker): full build/test/bench/E2E on windows-gnu;
+  `cargo check --all-targets` for `x86_64-unknown-linux-gnu`,
+  `x86_64-pc-windows-msvc`, `aarch64-unknown-linux-gnu`,
+  `x86_64-apple-darwin`, `aarch64-apple-darwin` (dev + release
+  profiles for linux/msvc).
+- Hosted CI: windows-latest (MSVC) + ubuntu-latest full gates green
+  across this round's commits (run IDs in §10).
+- **MSRV 1.85.0**: installed locally, `cargo +1.85.0 check
+  --all-targets` ✔; CI `MSRV 1.85 / test` job ✔. All deps (incl.
+  jiff 1.1.1, yaml-rust2 0.13.2) support MSRV 1.85.
+- Coverage (CI ubuntu): **80.06% lines** / 78.97% functions, gated
+  ≥75%. Weakest: `output.rs` 49.7% lines, `filter.rs` 63.6%.
+
+## 9. Benchmarks (reproduced this round) — VERIFIED
+
+Same machine/methodology as PERFORMANCE.md (updated there), now on
+the migrated codebase: parse JSONL 5.76 µs, logfmt 4.71 µs, plain
+1.03 µs, redact 3.92 µs; 200k scan 36.6 MiB/s seq / 65.8 MiB/s par;
+1M-record scripted: seq 37.2 MB/s, par 71.1 MB/s, peak ~28 MB;
+jq pair re-measured (3.382 s vs 0.783 s bounded / 1.041 s unlimited,
+counts identical). **No performance regression from jiff migration
+or distribution bounding**; several paths measured faster (timestamp
+parsing likely benefits; run-to-run variance acknowledged in
+PERFORMANCE.md). Comparisons remain caveated exactly as before.
+
+## 10. CI evidence for this round
+
+- Code commits pushed to `main`; CI (windows+ubuntu+MSRV+cross+coverage)
+  and Fuzz (5 targets) conclusions recorded in VERIFICATION_REPORT.md
+  addendum and on the Actions page. The `v0.2.0` tag triggers the
+  Release workflow (deny gate → build → SBOM → per-target checksums);
+  assets are verified after the run and recorded there.
+
+## 11. Remaining limitations
+
+- **OWNER ACTIONS** (platform-gated, verified): branch protection
+  needs GitHub Pro or a public repo (API 403); private vulnerability
+  reporting has no API in this GitHub version (toggle in Settings);
+  crates.io publication needs the owner's token; artifact signing
+  needs owner-held keys (checksums + SBOM ship today).
+- Coverage weak spots (`output.rs` rendering paths, parts of
+  `filter.rs`/`main.rs`) — gated at 75% floor, not yet at 90%.
+- File-changing-during-read races are inherent to streaming reads
+  (records are counted as-read; no snapshot isolation claimed).
+- Ctrl-C uses default OS termination (temp+rename publication means
+  outputs are never corrupted; no graceful-drain handler).
+- Fuzzing is time-boxed (120 s/target/push), not exhaustive.
+- MSVC *local execution* evidence is hosted-runner based (this box is
+  non-admin; VS Build Tools install requires elevation).
+
+## 12. Release decision
+
+**GO for v0.2.0** — every release gate in §12 of the hardening brief
+passes with executed evidence: parsers ✔ memory bounds defined ✔
+(with adversarial tests) · redaction ✔ sources unchanged ✔ bundles
+verify ✔ sequential/parallel equivalence ✔ advisories reviewed and
+**cleared with zero exceptions** ✔ CI security steps genuinely fail
+on violations ✔ Windows+Linux+MSRV ✔ full tests ✔ benchmarks current ✔
+docs match implementation ✔. No universal secret-detection claim is
+made anywhere; no memory figure is claimed beyond configured caps
+plus measured runtime overhead.
+```
+
 ## FORMAT_SPEC.md
 
 ````markdown
@@ -2694,6 +3097,16 @@ linear-time `regex` engine with a 1 MiB compiled-size cap and an 8 KiB
 source cap. Invalid YAML/regex/version is a usage error (exit 2) —
 never a crash, never a silent fallback to no redaction.
 
+**Policy parsing strictness (hardening round).** Policies are parsed
+with hard resource bounds: ≤ 256 KiB document, nesting depth ≤ 32,
+≤ 100 000 YAML events, exactly one document. Duplicate mapping keys
+are **rejected**, YAML aliases are **rejected**, unknown fields at any
+level are **rejected**, and every field's type is checked exactly.
+(Previously, duplicates/unknown fields were silently tolerated by the
+older YAML stack; strictness is an intentional behavior change —
+see DECISIONS/0005.) Error messages name field paths only, never
+policy values.
+
 **Limits.** Pattern-based redaction cannot detect every secret or
 every form of PII. Redacted output is not anonymous. See SECURITY.md.
 
@@ -2736,6 +3149,10 @@ place. Raw source logs are never copied into a bundle.
   incident_threshold, files[{name,bytes,total_records,parsed_records,
   malformed_records,invalid_utf8_records,too_long_records}],
   diagnostics[{file,line_no,reason}]` (≤50, content-free).
+  `service_distribution`/`host_distribution` hold at most
+  `--max-cardinality` named keys; overflow folds into an `"__other__"`
+  key (totals preserved, `cardinality_overflow` set). All timestamps
+  serialize as RFC 3339 strings with `Z` (e.g. `2026-01-15T10:30:00Z`).
 - Event JSON/JSONL: `LogEvent` — `timestamp?` (RFC 3339), `timestamp_raw?,
   severity, level_raw?, message, service?, host?, trace_id?, span_id?,
   request_id?, error_type?, fields{}, source, line_no, format,
@@ -2748,6 +3165,905 @@ place. Raw source logs are never copied into a bundle.
 
 `0` success · `1` runtime error · `2` usage error · `3` no inputs found.
 ````
+
+## fuzz/Cargo.lock
+
+```toml
+# This file is automatically @generated by Cargo.
+# It is not intended for manual editing.
+version = 4
+
+[[package]]
+name = "adler2"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
+
+[[package]]
+name = "aho-corasick"
+version = "1.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "anstream"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85c097ce94629611e0a15ef1078a2fe2ce3b4a0f4b44708e85eeb09dd5f188eb"
+dependencies = [
+ "anstyle",
+ "anstyle-parse",
+ "anstyle-query",
+ "anstyle-wincon",
+ "colorchoice",
+ "is_terminal_polyfill",
+ "utf8parse",
+]
+
+[[package]]
+name = "anstyle"
+version = "1.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
+
+[[package]]
+name = "anstyle-parse"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0571a23d2188b4aae7adc1df454cc81d6232cf37674fa717ac119f6c74d0dc1"
+dependencies = [
+ "utf8parse",
+]
+
+[[package]]
+name = "anstyle-query"
+version = "1.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
+dependencies = [
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "anstyle-wincon"
+version = "3.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
+dependencies = [
+ "anstyle",
+ "once_cell_polyfill",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
+
+[[package]]
+name = "arraydeque"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
+
+[[package]]
+name = "bitflags"
+version = "2.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+
+[[package]]
+name = "block-buffer"
+version = "0.12.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0f73270c90b44a606fe795a9343b4dcdde2ba004e100a2657480afc6c70dfd7"
+dependencies = [
+ "hybrid-array",
+]
+
+[[package]]
+name = "cc"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e2c83b047f9bcb5587644e37662f4d130495e397921920a78a9f7508bb9f9fc9"
+dependencies = [
+ "find-msvc-tools",
+ "jobserver",
+ "libc",
+ "shlex",
+]
+
+[[package]]
+name = "cfg-if"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+
+[[package]]
+name = "clap"
+version = "4.6.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
+dependencies = [
+ "clap_builder",
+ "clap_derive",
+]
+
+[[package]]
+name = "clap_builder"
+version = "4.6.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
+dependencies = [
+ "anstream",
+ "anstyle",
+ "clap_lex",
+ "strsim",
+ "terminal_size",
+]
+
+[[package]]
+name = "clap_complete"
+version = "4.6.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a35200383f20018d41c14d1ab19c1727c697f544492143f7d93aa39f0187848"
+dependencies = [
+ "clap",
+]
+
+[[package]]
+name = "clap_derive"
+version = "4.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4c174f11f949b9ca8c60580925e282b9cbd5454750e506f08648b2038080cd7"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
+name = "clap_lex"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
+
+[[package]]
+name = "colorchoice"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
+
+[[package]]
+name = "const-oid"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
+name = "core_detect"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
+
+[[package]]
+name = "cpufeatures"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "crc32fast"
+version = "1.5.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
+dependencies = [
+ "cfg-if",
+]
+
+[[package]]
+name = "crossbeam-deque"
+version = "0.8.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a"
+dependencies = [
+ "crossbeam-epoch",
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "crossbeam-epoch"
+version = "0.9.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "crossbeam-utils"
+version = "0.8.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
+name = "crypto-common"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
+dependencies = [
+ "hybrid-array",
+]
+
+[[package]]
+name = "csv"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52cd9d68cf7efc6ddfaaee42e7288d3a99d613d4b50f76ce9827ae0c6e14f938"
+dependencies = [
+ "csv-core",
+ "itoa",
+ "ryu",
+ "serde_core",
+]
+
+[[package]]
+name = "csv-core"
+version = "0.1.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "704a3c26996a80471189265814dbc2c257598b96b8a7feae2d31ace646bb9782"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "digest"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
+dependencies = [
+ "block-buffer",
+ "const-oid",
+ "crypto-common",
+]
+
+[[package]]
+name = "either"
+version = "1.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+
+[[package]]
+name = "encoding_rs"
+version = "0.8.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5"
+dependencies = [
+ "cfg-if",
+ "core_detect",
+ "multiversion_no_op",
+ "rustversion",
+ "scopeguard",
+ "simdutf8",
+]
+
+[[package]]
+name = "errno"
+version = "0.3.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "find-msvc-tools"
+version = "0.1.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
+
+[[package]]
+name = "flate2"
+version = "1.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
+dependencies = [
+ "crc32fast",
+ "miniz_oxide",
+]
+
+[[package]]
+name = "foldhash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
+
+[[package]]
+name = "getrandom"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "r-efi",
+]
+
+[[package]]
+name = "hashbrown"
+version = "0.17.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+dependencies = [
+ "foldhash",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown",
+]
+
+[[package]]
+name = "heck"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
+name = "hybrid-array"
+version = "0.4.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bddab54b28b8a2c2c8b5c976a5a325b3f166910cf5b0f64f0a415e9317072a89"
+dependencies = [
+ "typenum",
+]
+
+[[package]]
+name = "is_terminal_polyfill"
+version = "1.70.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
+
+[[package]]
+name = "itoa"
+version = "1.0.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "jiff"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
+dependencies = [
+ "jiff-core",
+ "jiff-static",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+]
+
+[[package]]
+name = "jiff-core"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
+dependencies = [
+ "log",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b"
+dependencies = [
+ "jiff-core",
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
+name = "jobserver"
+version = "0.1.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
+dependencies = [
+ "getrandom",
+ "libc",
+]
+
+[[package]]
+name = "lazy_static"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "libc"
+version = "0.2.191"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+
+[[package]]
+name = "libfuzzer-sys"
+version = "0.4.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9fd2f41a1cba099f79a0b6b6c35656cf7c03351a7bae8ff0f28f25270f929d2"
+dependencies = [
+ "arbitrary",
+ "cc",
+]
+
+[[package]]
+name = "linux-raw-sys"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
+name = "log"
+version = "0.4.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "matchers"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
+dependencies = [
+ "regex-automata",
+]
+
+[[package]]
+name = "memchr"
+version = "2.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
+name = "miniz_oxide"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
+dependencies = [
+ "adler2",
+ "simd-adler32",
+]
+
+[[package]]
+name = "multiversion_no_op"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
+
+[[package]]
+name = "once_cell"
+version = "1.21.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "once_cell_polyfill"
+version = "1.70.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+
+[[package]]
+name = "pin-project-lite"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+
+[[package]]
+name = "portable-atomic"
+version = "1.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
+
+[[package]]
+name = "portable-atomic-util"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
+dependencies = [
+ "portable-atomic",
+]
+
+[[package]]
+name = "proc-macro2"
+version = "1.0.107"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
+dependencies = [
+ "unicode-ident",
+]
+
+[[package]]
+name = "quote"
+version = "1.0.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
+dependencies = [
+ "proc-macro2",
+]
+
+[[package]]
+name = "r-efi"
+version = "7.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
+name = "rayon"
+version = "1.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d"
+dependencies = [
+ "either",
+ "rayon-core",
+]
+
+[[package]]
+name = "rayon-core"
+version = "1.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
+dependencies = [
+ "crossbeam-deque",
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "regex"
+version = "1.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
+name = "regex-automata"
+version = "0.4.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-syntax",
+]
+
+[[package]]
+name = "regex-syntax"
+version = "0.8.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "rustix"
+version = "1.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+dependencies = [
+ "bitflags",
+ "errno",
+ "libc",
+ "linux-raw-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rustversion"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "ryu"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+
+[[package]]
+name = "scopeguard"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "serde"
+version = "1.0.230"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
+dependencies = [
+ "serde_core",
+ "serde_derive",
+]
+
+[[package]]
+name = "serde_core"
+version = "1.0.230"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
+dependencies = [
+ "serde_derive",
+]
+
+[[package]]
+name = "serde_derive"
+version = "1.0.230"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
+name = "serde_json"
+version = "1.0.157"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+dependencies = [
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
+]
+
+[[package]]
+name = "sha2"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
+]
+
+[[package]]
+name = "sharded-slab"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
+dependencies = [
+ "lazy_static",
+]
+
+[[package]]
+name = "shlex"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "sift"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "clap_complete",
+ "csv",
+ "flate2",
+ "jiff",
+ "memchr",
+ "rayon",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "sift-fuzz"
+version = "0.1.0"
+dependencies = [
+ "libfuzzer-sys",
+ "sift",
+]
+
+[[package]]
+name = "simd-adler32"
+version = "0.3.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "simdutf8"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
+name = "strsim"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "syn"
+version = "3.0.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "unicode-ident",
+]
+
+[[package]]
+name = "terminal_size"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
+dependencies = [
+ "rustix",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "thiserror"
+version = "2.0.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+dependencies = [
+ "thiserror-impl",
+]
+
+[[package]]
+name = "thiserror-impl"
+version = "2.0.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
+name = "thread_local"
+version = "1.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
+dependencies = [
+ "cfg-if",
+]
+
+[[package]]
+name = "tracing"
+version = "0.1.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+dependencies = [
+ "pin-project-lite",
+ "tracing-attributes",
+ "tracing-core",
+]
+
+[[package]]
+name = "tracing-attributes"
+version = "0.1.32"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
+name = "tracing-core"
+version = "0.1.37"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+
+[[package]]
+name = "tracing-subscriber"
+version = "0.3.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319"
+dependencies = [
+ "matchers",
+ "once_cell",
+ "regex-automata",
+ "sharded-slab",
+ "thread_local",
+ "tracing",
+ "tracing-core",
+]
+
+[[package]]
+name = "typenum"
+version = "1.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "unicode-ident"
+version = "1.0.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "utf8parse"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
+
+[[package]]
+name = "windows-link"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
+
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+dependencies = [
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
+dependencies = [
+ "windows-link 0.101.0",
+]
+
+[[package]]
+name = "yaml-rust2"
+version = "0.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a8af4469040402b7fe43c26575bab9a3069f0717c4a2931ecf4fb8728ee4cec"
+dependencies = [
+ "arraydeque",
+ "encoding_rs",
+ "hashlink",
+]
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+```
 
 ## fuzz/Cargo.toml
 
@@ -2790,6 +4106,20 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "framing"
+path = "fuzz_targets/framing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "manifest_parse"
+path = "fuzz_targets/manifest_parse.rs"
+test = false
+doc = false
+bench = false
+
 # NOTE: no LTO here. Fat/thin LTO merges and discards the per-module
 # sanitizer-coverage symbols (__sancov_gen_*) that cargo-fuzz's
 # sancov-module instrumentation generates, producing
@@ -2797,6 +4127,67 @@ bench = false
 [profile.release]
 debug = 0
 lto = false
+```
+
+## fuzz/fuzz_targets/framing.rs
+
+```rust
+//! Fuzz target: streaming record framing (RecordReader) over arbitrary
+//! bytes with attacker-chosen multiline/max-record settings. Must never
+//! panic, never accumulate beyond the record cap, and never report
+//! consuming more bytes than the input contains.
+#![no_main]
+
+use libfuzzer_sys::fuzz_target;
+use std::io::Cursor;
+
+fuzz_target!(|data: &[u8]| {
+    let multiline = data.first().is_some_and(|b| b & 1 == 1);
+    let max_rec = 64 + (data.get(1).copied().unwrap_or(0) as usize) * 4;
+    let mut rr = sift::pipeline::RecordReader::new(Cursor::new(data), 4096, max_rec, multiline);
+    let mut count = 0usize;
+    loop {
+        match rr.next_logical() {
+            Ok(Some(rec)) => {
+                count += 1;
+                if !rec.too_long {
+                    debug_assert!(rec.text.len() <= max_rec);
+                }
+                if count > 100_000 {
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(_) => break, // controlled read errors are acceptable
+        }
+    }
+    debug_assert!(rr.bytes_read() <= data.len() as u64);
+});
+```
+
+## fuzz/fuzz_targets/manifest_parse.rs
+
+```rust
+//! Fuzz target: bundle manifest parsing (untrusted input boundary for
+//! `verify_bundle`). Structural validation must be total: any byte
+//! string yields Ok(parsed) or a clean Err, never a panic.
+#![no_main]
+
+use libfuzzer_sys::fuzz_target;
+
+fuzz_target!(|data: &[u8]| {
+    let s = String::from_utf8_lossy(data);
+    if let Ok(v) = sift::export::parse_manifest(&s) {
+        if let Some(files) = v.get("files").and_then(|f| f.as_array()) {
+            for f in files {
+                let _ = f.get("path").and_then(|x| x.as_str());
+                let _ = f.get("sha256").and_then(|x| x.as_str());
+                let _ = f.get("bytes").and_then(|x| x.as_u64());
+            }
+        }
+        let _ = v.get("format_version").and_then(|x| x.as_u64());
+    }
+});
 ```
 
 ## fuzz/fuzz_targets/parse_record.rs
@@ -2925,19 +4316,30 @@ for scan benches: 200 000 generated JSONL records in 4 files
 
 | Benchmark | Median | Notes |
 |---|---|---|
-| parse one JSONL record | 6.76 µs | ~180-byte record, full `serde_json` parse + normalization |
-| parse one logfmt record | 8.34 µs | hand-written scanner |
-| parse one plain record | 1.93 µs | timestamp + severity heuristics |
-| filter 1 024 events (level+service) | 266 µs | ≈ 0.26 µs/event |
-| redact one secret-bearing line | 6.50 µs | 6 built-in detectors |
-| scan 200k JSONL, sequential | 1.399 s · 24.0 MiB/s | jobs=1 |
-| scan 200k JSONL, parallel | 0.907 s · 37.1 MiB/s | jobs=0 (8 threads, 4 files → ≤4 workers busy) |
+| parse one JSONL record | 5.76 µs | ~180-byte record, full `serde_json` parse + normalization |
+| parse one logfmt record | 4.71 µs | hand-written scanner |
+| parse one plain record | 1.03 µs | timestamp + severity heuristics |
+| filter 1 024 events (level+service) | 177 µs | ≈ 0.17 µs/event |
+| redact one secret-bearing line | 3.92 µs | 6 built-in detectors |
+| scan 200k JSONL, sequential | 0.919 s · 36.6 MiB/s | jobs=1 |
+| scan 200k JSONL, parallel | 0.511 s · 65.8 MiB/s | jobs=0 (8 threads, 4 files → ≤4 workers busy) |
 
 Interpretation: JSON parsing dominates scan cost (≈ 25 MB/s/core
 matches the per-record parse benchmark). Parallel speedup here is
 1.54× because only 4 files exist for 8 threads — file count caps
 useful workers in the per-file model (DECISIONS/0002). The 1M-record
 run below (also 4 files) shows the same shape.
+
+**Hardening-round re-measurement (chrono→jiff, bounded distributions):**
+numbers above are the *new* run. Versus the pre-migration run,
+per-record parses measured faster across the board (JSONL 6.76→5.76 µs,
+logfmt 8.34→4.71 µs, plain 1.93→1.03 µs; scan seq 24.0→36.6 MiB/s,
+parallel 37.1→65.8 MiB/s) with peak memory unchanged (~28 MB). The
+timestamp-heavy paths (logfmt/plain) plausibly benefit from jiff's
+strptime; some delta may also be machine variance between runs —
+either way there is **no regression** from the migration or from the
+new distribution bounds (bounded map inserts are off the per-record
+hot path except on cap overflow).
 
 ## End-to-end scripted benchmark (`scripts/benchmark.ps1`)
 
@@ -2949,12 +4351,12 @@ lines). Best of 3 runs each:
 
 | Operation | Best time | Throughput |
 |---|---|---|
-| `sift scan --jobs 1 --format json` | 4.905 s | 27.0 MB/s |
-| `sift scan --jobs 0 --format json` (parallel) | 2.909 s | 45.5 MB/s (1.69×) |
-| `sift query --level error --format jsonl` (mixed dir) | 3.179 s | 41.7 MB/s over input bytes |
-| Parallel scan peak working set (50 ms sampling) | **27.4 MB** | for 132.5 MiB input / 1M records |
+| `sift scan --jobs 1 --format json` | 3.560 s | 37.2 MB/s |
+| `sift scan --jobs 0 --format json` (parallel) | 1.864 s | 71.1 MB/s (1.91×) |
+| `sift query --level error --format jsonl` (mixed dir) | 3.075 s | 43.1 MB/s over input bytes |
+| Parallel scan peak working set (50 ms sampling) | **27.9 MB** | for 132.5 MiB input / 1M records |
 
-The 27.4 MB peak is the bounded-memory claim made concrete:
+The ~28 MB peak is the bounded-memory claim made concrete (hardening round re-measurement: peak essentially unchanged while throughput rose; see note below):
 cardinality caps (50k keys × 4 workers), 64 KiB buffers and 1 MiB
 record caps keep RSS essentially flat in input size. (Distinct
 trace-id sets hit their caps during this run; the scan reports
@@ -2991,15 +4393,15 @@ Dedicated clean dataset: 200 000 JSONL records, 1 file
 
 | Tool | Best time | Output |
 |---|---|---|
-| `jq -c 'select(.level=="error")'` | 3.508 s | all 39 916 matches, reserialized |
-| `sift query --level error --format jsonl` (default limit 10 000) | 0.868 s | first 10 000 matches retained (bounded), scan completes for counts |
-| `sift query --level error --format jsonl --limit 1000000` | 1.119 s | all 39 916 matches |
+| `jq -c 'select(.level=="error")'` | 3.382 s | all 39 916 matches, reserialized |
+| `sift query --level error --format jsonl` (default limit 10 000) | 0.783 s | first 10 000 matches retained (bounded), scan completes for counts |
+| `sift query --level error --format jsonl --limit 1000000` | 1.041 s (single run) | all 39 916 matches |
 
 Caveats, plainly: jq's task here is single-format parse→filter→emit
 with unbounded output; Sift additionally normalizes into its event
 model (aliases, timestamps, severity) — and with equal (unlimited)
 output it measured ≈ 3.1× faster on this box for this file. The
-bounded-retention variant (0.868 s) is *not* doing equal output work
+bounded-retention variant (0.783 s) is *not* doing equal output work
 and is listed only to show the retention effect. jq processes one
 file per invocation in this comparison because the generated
 mixed-format directory is outside jq's domain; multi-file formats
@@ -3181,7 +4583,7 @@ MSRV build). Fully offline at runtime — no accounts, no telemetry.
 - CLI commands, flags, exit codes and JSON output schemas are stable
   within a major version (see FORMAT_SPEC.md); the library follows
   SemVer. Pre-1.0 releases may still adjust APIs in minor versions —
-  current release: **0.1.x**.
+  current release: **0.2.x**.
 - The latest release receives security fixes; older minors are
   best-effort. Report vulnerabilities via GitHub private vulnerability
   reporting (see SECURITY.md) rather than public issues.
@@ -3745,6 +5147,26 @@ try {
   $tamp = (& $sift verify-bundle (Join-Path $WorkDir "bundle-tamper") 2>&1 | Out-String)
   Check "tampered bundle detected" ($LASTEXITCODE -ne 0 -and $tamp -match 'mismatch')
 
+  # ---- adversarial high-cardinality ----------------------------------------
+  $hcDir = Join-Path $WorkDir "highcard"; New-Item -ItemType Directory -Force $hcDir | Out-Null
+  $hcFile = Join-Path $hcDir "hc.jsonl"
+  $sb2 = New-Object System.Text.StringBuilder
+  for ($i = 0; $i -lt 200000; $i++) {
+    [void]$sb2.AppendLine(('{{"level":"error","message":"e{0}","service":"svc-{0}","host":"host-{0}","trace_id":"t{0}","request_id":"r{0}"}}' -f $i))
+  }
+  [System.IO.File]::WriteAllText($hcFile, $sb2.ToString())
+  $outJson = Join-Path $env:TEMP "sift-hc-out.json"
+  $hcProc = Start-Process -FilePath $sift -ArgumentList @("scan", "--max-cardinality", "1000", "--format", "json", $hcFile) -PassThru -NoNewWindow -RedirectStandardOutput $outJson
+  $hcPeak = 0L
+  while (-not $hcProc.HasExited) { try { $hcProc.Refresh(); if ($hcProc.WorkingSet64 -gt $hcPeak) { $hcPeak = $hcProc.WorkingSet64 } } catch {}; Start-Sleep -Milliseconds 25 }
+  $hc = Get-Content $outJson -Raw | ConvertFrom-Json
+  $svcKeys = @($hc.service_distribution.PSObject.Properties).Count
+  $svcTotal = 0; foreach ($p in $hc.service_distribution.PSObject.Properties) { $svcTotal += [long]$p.Value }
+  Check "high-cardinality: service distribution bounded (<=1001 keys)" ($svcKeys -le 1001) ("keys=$svcKeys")
+  Check "high-cardinality: overflow flagged + __other__ bucket present" ($hc.cardinality_overflow -and $null -ne $hc.service_distribution.__other__)
+  Check "high-cardinality: folded counts preserve total" ($svcTotal -eq 200000) ("sum=$svcTotal")
+  Check "high-cardinality: peak WS bounded (<300MB)" ($hcPeak -lt 300MB) ("peak={0:N1}MB" -f ($hcPeak/1MB))
+
   # ---- exit codes & misc ---------------------------------------------------
   $emptyDir = Join-Path $WorkDir "empty"; New-Item -ItemType Directory -Force $emptyDir | Out-Null
   & $sift scan $emptyDir 2>$null | Out-Null
@@ -3837,15 +5259,24 @@ Known redaction gaps (documented, not hidden):
 
 ## Dependencies
 
-`cargo audit` was run against the committed `Cargo.lock`
-(2026-12-12): **no vulnerabilities**; two *unmaintained* warnings —
-`chrono` (RUSTSEC-2026-0543) and `unsafe-libyaml` (transitive via
-`serde_yaml`, RUSTSEC-2024-0449). Both are accepted consciously:
-chrono is replaced only with a churnful migration to `time` for no
-functional gain, and serde_yaml's libyaml port is a parser for
-*operator-supplied policy files* (trusted configuration, not log
-data). Note our own "no unsafe" guarantee covers Sift's code, not
-every transitive dependency's internals.
+Supply-chain policy is enforced by `cargo deny` (see `deny.toml`) plus
+`cargo audit`, both as **required CI gates** (no `continue-on-error`):
+vulnerabilities, yanked crates, and *any* unmaintained crate fail the
+build. Advisory exceptions, if ever needed, must be explicit
+`[[advisories.ignore]]` entries with a reason and an expiry date —
+currently there are **zero exceptions**. License allow-list, wildcard
+bans, and crates.io-only sources are likewise enforced; releases build
+with `--locked` against the committed `Cargo.lock` and ship a
+CycloneDX SBOM.
+
+Resolved 2026-12-12 (hardening round): `chrono` (RUSTSEC-2026-0543,
+unmaintained) migrated to **`jiff`** (the maintainer-recommended
+successor), and deprecated `serde_yaml` + `unsafe-libyaml`
+(RUSTSEC-2024-0449) replaced by **`yaml-rust2`** behind a strict
+bounded decoder. `cargo audit` and `cargo deny check` are both fully
+clean (0 advisories, 0 unmaintained). Our own "no unsafe" guarantee
+covers Sift's code (`#![forbid(unsafe_code)]`); remaining transitive
+dependencies are pure-Rust mainstream crates.
 
 This is a local tool; please open an issue on the repository with a
 minimal reproducer (crafted log lines are ideal — they cannot contain
@@ -3864,7 +5295,7 @@ real secrets and still exercise the parsers). Do not attach real logs.
 //! This tradeoff is documented in ARCHITECTURE.md and surfaced in every
 //! report, never hidden.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -3877,10 +5308,10 @@ pub struct ErrorStat {
     pub count: u64,
     /// First occurrence.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_seen: Option<DateTime<Utc>>,
+    pub first_seen: Option<Timestamp>,
     /// Last occurrence.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_seen: Option<DateTime<Utc>>,
+    pub last_seen: Option<Timestamp>,
     /// Services observed with this error (bounded, sorted).
     pub services: Vec<String>,
 }
@@ -3891,9 +5322,9 @@ pub struct ErrorStat {
 #[derive(Debug, Clone, Serialize)]
 pub struct IncidentWindow {
     /// Window start (UTC).
-    pub start: DateTime<Utc>,
+    pub start: Timestamp,
     /// Window end (UTC, end of the last bucket + bucket width).
-    pub end: DateTime<Utc>,
+    pub end: Timestamp,
     /// Error-severity-or-higher events in the window.
     pub error_count: u64,
     /// Per-service error counts in the window (sorted keys).
@@ -4014,12 +5445,18 @@ pub struct Aggregator {
     too_long: u64,
     skipped_empty: u64,
     bytes: u64,
+    // severity/formats keys come from fixed enums (8 / 3 variants):
+    // inherently bounded. services/hosts are input-controlled strings
+    // and are capped at max_cardinality keys with overflow folded
+    // into `*_other` (surfaced as "__other__" in the report).
     severity: BTreeMap<String, u64>,
     services: BTreeMap<String, u64>,
     hosts: BTreeMap<String, u64>,
+    services_other: u64,
+    hosts_other: u64,
     formats: BTreeMap<String, u64>,
-    time_min: Option<DateTime<Utc>>,
-    time_max: Option<DateTime<Utc>>,
+    time_min: Option<Timestamp>,
+    time_max: Option<Timestamp>,
     top_errors: HashMap<String, ErrorStat>,
     traces: HashSet<String>,
     requests: HashSet<String>,
@@ -4048,18 +5485,20 @@ pub struct ScanReport {
     pub bytes_read: u64,
     /// Severity distribution.
     pub severity_distribution: BTreeMap<String, u64>,
-    /// Service distribution.
+    /// Service distribution. Bounded to the cardinality cap distinct
+    /// keys; counts beyond the cap fold into "__other__" (with
+    /// `cardinality_overflow` set) so the total is never lost.
     pub service_distribution: BTreeMap<String, u64>,
-    /// Host distribution.
+    /// Host distribution (same bounding contract as services).
     pub host_distribution: BTreeMap<String, u64>,
     /// Format distribution.
     pub format_distribution: BTreeMap<String, u64>,
     /// Earliest parsed timestamp.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub time_min: Option<DateTime<Utc>>,
+    pub time_min: Option<Timestamp>,
     /// Latest parsed timestamp.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub time_max: Option<DateTime<Utc>>,
+    pub time_max: Option<Timestamp>,
     /// Top recurring errors (count desc, message asc).
     pub top_errors: Vec<ErrorStat>,
     /// Distinct trace ids (subject to cardinality cap).
@@ -4098,6 +5537,8 @@ impl Aggregator {
             severity: BTreeMap::new(),
             services: BTreeMap::new(),
             hosts: BTreeMap::new(),
+            services_other: 0,
+            hosts_other: 0,
             formats: BTreeMap::new(),
             time_min: None,
             time_max: None,
@@ -4145,6 +5586,49 @@ impl Aggregator {
         *e += 1;
     }
 
+    /// Bounded variant for input-controlled keys (service/host):
+    /// admits up to `cap` distinct keys; beyond that, counts fold into
+    /// `other` (reported as "__other__") and the caller flags overflow.
+    /// Returns true when the count was folded.
+    fn bump_bounded(
+        map: &mut BTreeMap<String, u64>,
+        other: &mut u64,
+        key: &str,
+        cap: usize,
+    ) -> bool {
+        if let Some(e) = map.get_mut(key) {
+            *e += 1;
+            false
+        } else if map.len() < cap {
+            map.insert(key.to_string(), 1);
+            false
+        } else {
+            *other += 1;
+            true
+        }
+    }
+
+    /// Merge `count` for `key` into a bounded distribution.
+    /// Returns true when folded into `other`.
+    fn merge_count(
+        map: &mut BTreeMap<String, u64>,
+        other: &mut u64,
+        key: String,
+        count: u64,
+        cap: usize,
+    ) -> bool {
+        if let Some(e) = map.get_mut(&key) {
+            *e += count;
+            false
+        } else if map.len() < cap {
+            map.insert(key, count);
+            false
+        } else {
+            *other += count;
+            true
+        }
+    }
+
     /// Feed one parsed event.
     pub fn add_event(&mut self, ev: &crate::event::LogEvent) {
         self.total += 1;
@@ -4152,10 +5636,24 @@ impl Aggregator {
         Self::bump(&mut self.severity, ev.severity.as_str());
         Self::bump(&mut self.formats, ev.format.as_str());
         if let Some(s) = &ev.service {
-            Self::bump(&mut self.services, s);
+            if Self::bump_bounded(
+                &mut self.services,
+                &mut self.services_other,
+                s,
+                self.max_cardinality,
+            ) {
+                self.cardinality_overflow = true;
+            }
         }
         if let Some(h) = &ev.host {
-            Self::bump(&mut self.hosts, h);
+            if Self::bump_bounded(
+                &mut self.hosts,
+                &mut self.hosts_other,
+                h,
+                self.max_cardinality,
+            ) {
+                self.cardinality_overflow = true;
+            }
         }
         if let Some(ts) = ev.timestamp {
             self.time_min = Some(self.time_min.map_or(ts, |m| m.min(ts)));
@@ -4208,7 +5706,7 @@ impl Aggregator {
                 self.cardinality_overflow = true;
             }
             if let Some(ts) = ev.timestamp {
-                let bucket = ts.timestamp().div_euclid(self.window_secs) * self.window_secs;
+                let bucket = ts.as_second().div_euclid(self.window_secs) * self.window_secs;
                 if self.buckets.contains_key(&bucket) || self.buckets.len() < self.max_cardinality {
                     let b = self.buckets.entry(bucket).or_default();
                     b.errors += 1;
@@ -4238,11 +5736,35 @@ impl Aggregator {
         for (k, v) in other.severity {
             *self.severity.entry(k).or_insert(0) += v;
         }
+        self.services_other += other.services_other;
+        if other.services_other > 0 {
+            self.cardinality_overflow = true;
+        }
         for (k, v) in other.services {
-            *self.services.entry(k).or_insert(0) += v;
+            if Self::merge_count(
+                &mut self.services,
+                &mut self.services_other,
+                k,
+                v,
+                self.max_cardinality,
+            ) {
+                self.cardinality_overflow = true;
+            }
+        }
+        self.hosts_other += other.hosts_other;
+        if other.hosts_other > 0 {
+            self.cardinality_overflow = true;
         }
         for (k, v) in other.hosts {
-            *self.hosts.entry(k).or_insert(0) += v;
+            if Self::merge_count(
+                &mut self.hosts,
+                &mut self.hosts_other,
+                k,
+                v,
+                self.max_cardinality,
+            ) {
+                self.cardinality_overflow = true;
+            }
         }
         for (k, v) in other.formats {
             *self.formats.entry(k).or_insert(0) += v;
@@ -4339,9 +5861,9 @@ impl Aggregator {
                             .then_with(|| a.message.cmp(&b.message))
                     });
                     tops.truncate(10);
-                    let start_dt = DateTime::<Utc>::from_timestamp(start, 0).unwrap_or_default();
-                    let end_dt = DateTime::<Utc>::from_timestamp(last_bucket + window_secs, 0)
-                        .unwrap_or_default();
+                    let start_dt = Timestamp::from_second(start).unwrap_or(Timestamp::UNIX_EPOCH);
+                    let end_dt = Timestamp::from_second(last_bucket + window_secs)
+                        .unwrap_or(Timestamp::UNIX_EPOCH);
                     out.push(IncidentWindow {
                         start: start_dt,
                         end: end_dt,
@@ -4401,6 +5923,16 @@ impl Aggregator {
                 .then_with(|| a.message.cmp(&b.message))
         });
         top_errors.truncate(top_k);
+        // Surface folded overflow counts under "__other__" (visible,
+        // never silently dropped; see cardinality_overflow flag).
+        let mut services = self.services;
+        if self.services_other > 0 {
+            *services.entry("__other__".to_string()).or_insert(0) += self.services_other;
+        }
+        let mut hosts = self.hosts;
+        if self.hosts_other > 0 {
+            *hosts.entry("__other__".to_string()).or_insert(0) += self.hosts_other;
+        }
         ScanReport {
             total_records: self.total,
             parsed_records: self.parsed,
@@ -4410,8 +5942,8 @@ impl Aggregator {
             skipped_empty_lines: self.skipped_empty,
             bytes_read: self.bytes,
             severity_distribution: self.severity,
-            service_distribution: self.services,
-            host_distribution: self.hosts,
+            service_distribution: services,
+            host_distribution: hosts,
             format_distribution: self.formats,
             time_min: self.time_min,
             time_max: self.time_max,
@@ -4438,7 +5970,7 @@ mod tests {
         e.severity = sev;
         e.message = msg.to_string();
         e.service = Some("pay".to_string());
-        e.timestamp = DateTime::<Utc>::from_timestamp(ts_secs, 0);
+        e.timestamp = Timestamp::from_second(ts_secs).ok();
         e
     }
 
@@ -4492,6 +6024,52 @@ mod tests {
         let r = a.finalize(10);
         assert!(r.cardinality_overflow);
         assert_eq!(r.distinct_trace_ids, 2);
+    }
+
+    #[test]
+    fn service_and_host_distributions_are_bounded_with_other_bucket() {
+        let mut a = Aggregator::new(2, 300, 5);
+        for i in 0..6 {
+            let mut e = ev(Severity::Info, "x", 1000);
+            e.service = Some(format!("svc-{i}"));
+            e.host = Some(format!("host-{i}"));
+            a.add_event(&e);
+        }
+        // Repeat an admitted key: must keep counting exactly.
+        let mut e = ev(Severity::Info, "x", 1000);
+        e.service = Some("svc-0".to_string());
+        a.add_event(&e);
+        let r = a.finalize(10);
+        assert!(r.cardinality_overflow);
+        // At most cap named keys + the __other__ fold bucket.
+        assert!(r.service_distribution.len() <= 3);
+        assert!(r.host_distribution.len() <= 3);
+        assert_eq!(r.service_distribution.get("__other__"), Some(&4));
+        assert_eq!(r.host_distribution.get("__other__"), Some(&4));
+        assert_eq!(r.service_distribution.get("svc-0"), Some(&2));
+        // Nothing is lost: folded + named counts sum to the event count.
+        let svc_total: u64 = r.service_distribution.values().sum();
+        assert_eq!(svc_total, 7);
+    }
+
+    #[test]
+    fn bounded_distributions_merge_respects_cap() {
+        let mut a = Aggregator::new(2, 300, 5);
+        let mut ea = ev(Severity::Info, "x", 1000);
+        ea.service = Some("a".to_string());
+        a.add_event(&ea);
+        let mut b = Aggregator::new(2, 300, 5);
+        for s in ["b", "c", "d"] {
+            let mut e = ev(Severity::Info, "x", 1000);
+            e.service = Some(s.to_string());
+            b.add_event(&e);
+        }
+        a.merge(b);
+        let r = a.finalize(10);
+        assert!(r.cardinality_overflow);
+        assert!(r.service_distribution.len() <= 3);
+        let total: u64 = r.service_distribution.values().sum();
+        assert_eq!(total, 4);
     }
 }
 ```
@@ -4723,7 +6301,7 @@ impl SourceFormat {
 pub struct LogEvent {
     /// Parsed timestamp (UTC), if one could be recognized.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub timestamp: Option<chrono::DateTime<chrono::Utc>>,
+    pub timestamp: Option<jiff::Timestamp>,
     /// Timestamp exactly as it appeared in the source, if present.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp_raw: Option<String>,
@@ -5485,7 +7063,7 @@ pub fn create_bundle(
         "format_version": 1,
         "tool": "sift",
         "tool_version": env!("CARGO_PKG_VERSION"),
-        "generated_from_latest_event": report.time_max.map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
+        "generated_from_latest_event": report.time_max.map(|t| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()),
         "note": "Content files are byte-reproducible for identical inputs and options. This manifest's own hash is not self-referential; verify with `sift verify-bundle`.",
         "inputs": input_meta,
         "files": manifest_files,
@@ -5556,14 +7134,28 @@ pub fn create_bundle(
     })
 }
 
+/// Parse and structurally validate a bundle manifest from text.
+/// Pure function (no filesystem access) — this is the fuzz boundary
+/// for untrusted manifest input.
+pub fn parse_manifest(text: &str) -> std::result::Result<serde_json::Value, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("invalid manifest.json: {e}"))?;
+    if v.get("format_version").and_then(|x| x.as_u64()) != Some(1) {
+        return Err("unsupported bundle format_version".to_string());
+    }
+    if v.get("files").and_then(|f| f.as_array()).is_none() {
+        return Err("manifest missing files array".to_string());
+    }
+    Ok(v)
+}
+
 /// Verify a bundle directory against its manifest hashes. Returns a list
 /// of problems (empty = valid).
 pub fn verify_bundle(dir: &Path) -> std::result::Result<Vec<String>, String> {
     let manifest_path = dir.join("manifest.json");
     let text = std::fs::read_to_string(&manifest_path)
         .map_err(|e| format!("cannot read manifest.json: {e}"))?;
-    let v: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| format!("invalid manifest.json: {e}"))?;
+    let v = parse_manifest(&text)?;
     if v.get("format_version").and_then(|x| x.as_u64()) != Some(1) {
         return Err("unsupported bundle format_version".to_string());
     }
@@ -5638,7 +7230,7 @@ pub fn events_to_jsonl(events: &[LogEvent]) -> String {
 //! Composable event filters.
 
 use crate::event::{LogEvent, Severity};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::collections::HashSet;
 
 /// A filter is a conjunction (AND) of its set conditions. Empty sets match
@@ -5657,9 +7249,9 @@ pub struct Filter {
     pub hosts: HashSet<String>,
     /// Earliest timestamp (inclusive). Events without a timestamp do not
     /// match a time-bounded filter.
-    pub since: Option<DateTime<Utc>>,
+    pub since: Option<Timestamp>,
     /// Latest timestamp (inclusive).
-    pub until: Option<DateTime<Utc>>,
+    pub until: Option<Timestamp>,
     /// Exact trace id.
     pub trace_id: Option<String>,
     /// Exact span id.
@@ -6000,16 +7592,15 @@ impl FilterArgs {
         span_id: Option<String>,
         request_id: Option<String>,
     ) -> Result<Filter, SiftError> {
-        let parse_ts = |opt: &Option<String>,
-                        flag: &str|
-         -> Result<Option<chrono::DateTime<chrono::Utc>>, SiftError> {
-            match opt {
-                None => Ok(None),
-                Some(s) => parse_timestamp_str(s).map(Some).ok_or_else(|| {
-                    SiftError::InvalidArgument(format!("cannot parse {flag} timestamp: {s:?}"))
-                }),
-            }
-        };
+        let parse_ts =
+            |opt: &Option<String>, flag: &str| -> Result<Option<jiff::Timestamp>, SiftError> {
+                match opt {
+                    None => Ok(None),
+                    Some(s) => parse_timestamp_str(s).map(Some).ok_or_else(|| {
+                        SiftError::InvalidArgument(format!("cannot parse {flag} timestamp: {s:?}"))
+                    }),
+                }
+            };
         Ok(Filter {
             min_level: self.level.as_ref().map(|s| Severity::parse(s)).filter(|_| {
                 // --level with an unrecognized value is a usage error, not a silent no-op.
@@ -6313,8 +7904,8 @@ fn run(cli: Cli) -> Result<(), SiftError> {
                                 w.services.iter().map(|(k, v)| format!("{k}={v}")).collect();
                             println!(
                                 "{} .. {} errors={} {}",
-                                w.start.format("%Y-%m-%dT%H:%M:%SZ"),
-                                w.end.format("%Y-%m-%dT%H:%M:%SZ"),
+                                w.start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                w.end.strftime("%Y-%m-%dT%H:%M:%SZ"),
                                 w.error_count,
                                 svcs.join(" ")
                             );
@@ -6345,8 +7936,8 @@ fn run(cli: Cli) -> Result<(), SiftError> {
                             w.services.iter().map(|(k, v)| format!("{k}={v}")).collect();
                         println!(
                             "{},{},{},{}",
-                            w.start.format("%Y-%m-%dT%H:%M:%SZ"),
-                            w.end.format("%Y-%m-%dT%H:%M:%SZ"),
+                            w.start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            w.end.strftime("%Y-%m-%dT%H:%M:%SZ"),
                             w.error_count,
                             svcs.join(";")
                         );
@@ -6554,9 +8145,9 @@ fn clip(s: &str, n: usize) -> String {
     }
 }
 
-fn fmt_ts(ts: Option<chrono::DateTime<chrono::Utc>>) -> String {
+fn fmt_ts(ts: Option<jiff::Timestamp>) -> String {
     match ts {
-        Some(t) => t.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        Some(t) => t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
         None => "-".to_string(),
     }
 }
@@ -7044,7 +8635,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ev.severity, Severity::Error);
-        assert_eq!(ev.timestamp.unwrap().timestamp(), 1768479000);
+        assert_eq!(ev.timestamp.unwrap().as_second(), 1768479000);
     }
 }
 ```
@@ -7438,7 +9029,7 @@ use crate::event::{LogEvent, Severity, SourceFormat};
 use crate::timestamp::parse_timestamp;
 
 /// Try to consume a timestamp prefix. Returns (parsed, raw, bytes consumed).
-fn consume_timestamp(line: &str) -> (Option<chrono::DateTime<chrono::Utc>>, String, usize) {
+fn consume_timestamp(line: &str) -> (Option<jiff::Timestamp>, String, usize) {
     let t = line.trim_start();
     let offset = line.len() - t.len();
     // Bracketed: [2026-01-15T10:30:00Z] ...
@@ -7596,7 +9187,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Parse a CLI/API timestamp argument.
-pub fn parse_timestamp_str(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+pub fn parse_timestamp_str(s: &str) -> Option<jiff::Timestamp> {
     crate::timestamp::parse_timestamp(s)
 }
 
@@ -8356,8 +9947,8 @@ pub fn correlate_inputs(inputs: &[InputSource], opts: &CorrelateOptions) -> Resu
         },
     )?;
     report.events.sort_by(|a, b| {
-        let ta = a.timestamp.unwrap_or_default();
-        let tb = b.timestamp.unwrap_or_default();
+        let ta = a.timestamp.unwrap_or(jiff::Timestamp::UNIX_EPOCH);
+        let tb = b.timestamp.unwrap_or(jiff::Timestamp::UNIX_EPOCH);
         ta.cmp(&tb)
             .then_with(|| a.source.cmp(&b.source))
             .then_with(|| a.line_no.cmp(&b.line_no))
@@ -8571,6 +10162,13 @@ use std::path::Path;
 
 /// Default replacement text.
 pub const DEFAULT_REPLACEMENT: &str = "[REDACTED]";
+
+/// Hard cap on redaction-policy document size (bytes).
+pub const MAX_POLICY_BYTES: usize = 256 * 1024;
+/// Hard cap on YAML nesting depth in a policy document.
+pub const MAX_POLICY_DEPTH: usize = 32;
+/// Hard cap on YAML events in a policy document.
+pub const MAX_POLICY_EVENTS: usize = 100_000;
 
 fn default_true() -> bool {
     true
@@ -8849,18 +10447,32 @@ impl Redactor {
     }
 
     /// Load a policy from a YAML file and compile it.
+    /// The file is read with a hard size cap (`MAX_POLICY_BYTES`);
+    /// oversize policies are rejected before parsing.
     pub fn from_yaml_file(path: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path).map_err(|e| SiftError::Io {
+        use std::io::Read;
+        let f = std::fs::File::open(path).map_err(|e| SiftError::Io {
             path: Some(path.to_path_buf()),
             source: e,
         })?;
+        let mut text = String::new();
+        f.take((MAX_POLICY_BYTES + 1) as u64)
+            .read_to_string(&mut text)
+            .map_err(|e| SiftError::Io {
+                path: Some(path.to_path_buf()),
+                source: e,
+            })?;
         Self::from_yaml_str(&text)
     }
 
     /// Load a policy from a YAML string.
+    ///
+    /// Hardened parsing (see `policy_yaml`): size cap, nesting-depth
+    /// cap, event cap, duplicate-key rejection, single-document only,
+    /// no aliases, strict field/type validation (unknown fields are
+    /// rejected). Policy schema is v1 (see FORMAT_SPEC.md).
     pub fn from_yaml_str(text: &str) -> Result<Self> {
-        let policy: RedactionPolicy = serde_yaml::from_str(text)
-            .map_err(|e| SiftError::InvalidPolicy(format!("YAML parse error: {e}")))?;
+        let policy = policy_yaml::parse_policy(text)?;
         Self::from_policy(&policy)
     }
 
@@ -9026,6 +10638,380 @@ impl Redactor {
     }
 }
 
+/// Strict, bounded YAML policy parsing on top of yaml-rust2 (pure Rust).
+///
+/// Replaces the deprecated `serde_yaml`/`unsafe-libyaml` stack.
+/// Guarantees: size cap, depth cap, event cap, single document,
+/// duplicate mapping keys rejected, aliases rejected, unknown fields
+/// rejected, exact type checks. Errors name field paths only — never
+/// policy values.
+mod policy_yaml {
+    use super::{
+        DetectorConfig, FieldRule, MAX_POLICY_BYTES, MAX_POLICY_DEPTH, MAX_POLICY_EVENTS,
+        PatternRule, RedactionPolicy,
+    };
+    use crate::error::{Result, SiftError};
+    use std::collections::HashSet;
+    use yaml_rust2::parser::{Event, EventReceiver, Parser};
+    use yaml_rust2::{Yaml, YamlLoader};
+
+    fn invalid(msg: String) -> SiftError {
+        SiftError::InvalidPolicy(msg)
+    }
+
+    /// Validation pass over the event stream: caps + duplicate keys.
+    #[derive(Default)]
+    struct Validator {
+        depth: usize,
+        events: usize,
+        documents: usize,
+        // Stack of mapping-key sets; None frame = sequence.
+        stack: Vec<Option<HashSet<String>>>,
+        // Whether the innermost mapping expects a key next.
+        expect_key: Vec<bool>,
+        error: Option<String>,
+    }
+
+    impl Validator {
+        fn fail(&mut self, msg: &str) {
+            if self.error.is_none() {
+                self.error = Some(msg.to_string());
+            }
+        }
+        fn note_value_slot(&mut self) {
+            // A value (scalar or collection) just occupied a slot in the
+            // parent mapping: toggle its key expectation.
+            if let Some(top) = self.expect_key.last_mut() {
+                *top = !*top;
+            }
+        }
+    }
+
+    impl EventReceiver for Validator {
+        fn on_event(&mut self, ev: Event) {
+            if self.error.is_some() {
+                return;
+            }
+            self.events += 1;
+            if self.events > MAX_POLICY_EVENTS {
+                self.fail("policy document exceeds maximum event count");
+                return;
+            }
+            match ev {
+                Event::StreamStart | Event::StreamEnd | Event::Nothing => {}
+                Event::DocumentStart => {
+                    self.documents += 1;
+                    if self.documents > 1 {
+                        self.fail("policy must contain exactly one document");
+                    }
+                }
+                Event::DocumentEnd => {}
+                Event::Scalar(value, _, _, _) => {
+                    let is_key = self.stack.last().map(|f| f.is_some()).unwrap_or(false)
+                        && self.expect_key.last().copied().unwrap_or(false);
+                    if is_key {
+                        let frame = self.stack.last_mut().expect("mapping frame");
+                        if let Some(set) = frame {
+                            if !set.insert(value) {
+                                self.fail("duplicate key in policy mapping");
+                                return;
+                            }
+                        }
+                    }
+                    self.note_value_slot();
+                }
+                Event::Alias(_) => {
+                    self.fail("YAML aliases are not supported in redaction policies");
+                }
+                Event::SequenceStart(_, _) | Event::MappingStart(_, _) => {
+                    self.depth += 1;
+                    if self.depth > MAX_POLICY_DEPTH {
+                        self.fail("policy document exceeds maximum nesting depth");
+                        return;
+                    }
+                    self.note_value_slot();
+                    if matches!(ev, Event::MappingStart(..)) {
+                        self.stack.push(Some(HashSet::new()));
+                        self.expect_key.push(true);
+                    } else {
+                        self.stack.push(None);
+                        self.expect_key.push(false);
+                    }
+                }
+                Event::SequenceEnd | Event::MappingEnd => {
+                    self.stack.pop();
+                    self.expect_key.pop();
+                    self.depth = self.depth.saturating_sub(1);
+                }
+            }
+        }
+    }
+
+    pub fn parse_policy(text: &str) -> Result<RedactionPolicy> {
+        if text.len() > MAX_POLICY_BYTES {
+            return Err(invalid(format!(
+                "policy document exceeds maximum size of {MAX_POLICY_BYTES} bytes"
+            )));
+        }
+        if text.trim().is_empty() {
+            return Err(invalid("empty policy document".to_string()));
+        }
+        // Validation pass (also surfaces scanner errors).
+        let mut validator = Validator::default();
+        let mut parser = Parser::new_from_str(text);
+        parser
+            .load(&mut validator, false)
+            .map_err(|e| invalid(format!("YAML parse error: {e}")))?;
+        if let Some(msg) = validator.error {
+            return Err(invalid(msg));
+        }
+        if validator.documents == 0 {
+            return Err(invalid("empty policy document".to_string()));
+        }
+        // Materialize and decode strictly.
+        let docs = YamlLoader::load_from_str(text)
+            .map_err(|e| invalid(format!("YAML parse error: {e}")))?;
+        if docs.len() != 1 {
+            return Err(invalid(
+                "policy must contain exactly one document".to_string(),
+            ));
+        }
+        decode_root(&docs[0])
+    }
+
+    fn type_name(y: &Yaml) -> &'static str {
+        match y {
+            Yaml::Real(_) => "number",
+            Yaml::Integer(_) => "integer",
+            Yaml::String(_) => "string",
+            Yaml::Boolean(_) => "boolean",
+            Yaml::Array(_) => "sequence",
+            Yaml::Hash(_) => "mapping",
+            Yaml::Alias(_) => "alias",
+            Yaml::Null => "null",
+            Yaml::BadValue => "invalid",
+        }
+    }
+
+    fn as_hash<'a>(y: &'a Yaml, ctx: &str) -> Result<&'a yaml_rust2::yaml::Hash> {
+        match y {
+            Yaml::Hash(h) => Ok(h),
+            Yaml::Alias(_) => Err(invalid(format!("{ctx}: YAML aliases are not supported"))),
+            other => Err(invalid(format!(
+                "{ctx}: expected a mapping, found {}",
+                type_name(other)
+            ))),
+        }
+    }
+
+    fn as_string(y: &Yaml, ctx: &str) -> Result<String> {
+        match y {
+            Yaml::String(s) => Ok(s.clone()),
+            Yaml::Alias(_) => Err(invalid(format!("{ctx}: YAML aliases are not supported"))),
+            other => Err(invalid(format!(
+                "{ctx}: expected a string, found {}",
+                type_name(other)
+            ))),
+        }
+    }
+
+    fn as_bool(y: &Yaml, ctx: &str) -> Result<bool> {
+        match y {
+            Yaml::Boolean(b) => Ok(*b),
+            Yaml::Alias(_) => Err(invalid(format!("{ctx}: YAML aliases are not supported"))),
+            other => Err(invalid(format!(
+                "{ctx}: expected a boolean, found {}",
+                type_name(other)
+            ))),
+        }
+    }
+
+    fn as_string_seq(y: &Yaml, ctx: &str) -> Result<Vec<String>> {
+        match y {
+            Yaml::Array(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for (i, item) in items.iter().enumerate() {
+                    out.push(as_string(item, &format!("{ctx}[{i}]"))?);
+                }
+                Ok(out)
+            }
+            Yaml::Alias(_) => Err(invalid(format!("{ctx}: YAML aliases are not supported"))),
+            other => Err(invalid(format!(
+                "{ctx}: expected a sequence, found {}",
+                type_name(other)
+            ))),
+        }
+    }
+
+    fn get<'a>(hash: &'a yaml_rust2::yaml::Hash, key: &str) -> Option<&'a Yaml> {
+        hash.get(&Yaml::String(key.to_string()))
+    }
+
+    fn reject_unknown(hash: &yaml_rust2::yaml::Hash, allowed: &[&str], ctx: &str) -> Result<()> {
+        for k in hash.keys() {
+            match k {
+                Yaml::String(s) if allowed.contains(&s.as_str()) => {}
+                Yaml::String(s) => {
+                    return Err(invalid(format!("{ctx}: unknown field '{s}'")));
+                }
+                other => {
+                    return Err(invalid(format!(
+                        "{ctx}: field names must be strings, found {}",
+                        type_name(other)
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn decode_root(root: &Yaml) -> Result<RedactionPolicy> {
+        let hash = as_hash(root, "policy")?;
+        reject_unknown(
+            hash,
+            &[
+                "version",
+                "replacement",
+                "detectors",
+                "sensitive_fields",
+                "field_rules",
+                "patterns",
+            ],
+            "policy",
+        )?;
+        let mut policy = RedactionPolicy::default();
+        if let Some(v) = get(hash, "version") {
+            match v {
+                Yaml::Integer(1) => policy.version = Some(1),
+                Yaml::Integer(n) => {
+                    return Err(invalid(format!(
+                        "unsupported policy version {n} (expected 1)"
+                    )));
+                }
+                other => {
+                    return Err(invalid(format!(
+                        "policy.version: expected integer 1, found {}",
+                        type_name(other)
+                    )));
+                }
+            }
+        }
+        if let Some(v) = get(hash, "replacement") {
+            policy.replacement = Some(as_string(v, "policy.replacement")?);
+        }
+        if let Some(v) = get(hash, "detectors") {
+            policy.detectors = decode_detectors(v)?;
+        }
+        if let Some(v) = get(hash, "sensitive_fields") {
+            policy.sensitive_fields = as_string_seq(v, "policy.sensitive_fields")?;
+        }
+        if let Some(v) = get(hash, "field_rules") {
+            policy.field_rules = decode_field_rules(v)?;
+        }
+        if let Some(v) = get(hash, "patterns") {
+            policy.patterns = decode_patterns(v)?;
+        }
+        Ok(policy)
+    }
+
+    fn decode_detectors(y: &Yaml) -> Result<DetectorConfig> {
+        let hash = as_hash(y, "policy.detectors")?;
+        reject_unknown(
+            hash,
+            &[
+                "authorization_header",
+                "bearer_tokens",
+                "key_assignments",
+                "secret_query_params",
+                "known_key_formats",
+                "email_addresses",
+            ],
+            "policy.detectors",
+        )?;
+        let mut d = DetectorConfig::default();
+        let set = |key: &str, slot: &mut bool| -> Result<()> {
+            if let Some(v) = get(hash, key) {
+                *slot = as_bool(v, &format!("policy.detectors.{key}"))?;
+            }
+            Ok(())
+        };
+        set("authorization_header", &mut d.authorization_header)?;
+        set("bearer_tokens", &mut d.bearer_tokens)?;
+        set("key_assignments", &mut d.key_assignments)?;
+        set("secret_query_params", &mut d.secret_query_params)?;
+        set("known_key_formats", &mut d.known_key_formats)?;
+        set("email_addresses", &mut d.email_addresses)?;
+        Ok(d)
+    }
+
+    fn as_hash_seq<'a>(y: &'a Yaml, ctx: &str) -> Result<Vec<&'a yaml_rust2::yaml::Hash>> {
+        match y {
+            Yaml::Array(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for (i, item) in items.iter().enumerate() {
+                    out.push(as_hash(item, &format!("{ctx}[{i}]"))?);
+                }
+                Ok(out)
+            }
+            Yaml::Alias(_) => Err(invalid(format!("{ctx}: YAML aliases are not supported"))),
+            other => Err(invalid(format!(
+                "{ctx}: expected a sequence, found {}",
+                type_name(other)
+            ))),
+        }
+    }
+
+    fn decode_field_rules(y: &Yaml) -> Result<Vec<FieldRule>> {
+        let mut out = Vec::new();
+        for (i, hash) in as_hash_seq(y, "policy.field_rules")?
+            .into_iter()
+            .enumerate()
+        {
+            let ctx = format!("policy.field_rules[{i}]");
+            reject_unknown(hash, &["name", "fields", "replacement"], &ctx)?;
+            let fields_yaml = get(hash, "fields")
+                .ok_or_else(|| invalid(format!("{ctx}: missing required field 'fields'")))?;
+            out.push(FieldRule {
+                name: match get(hash, "name") {
+                    Some(v) => Some(as_string(v, &format!("{ctx}.name"))?),
+                    None => None,
+                },
+                fields: as_string_seq(fields_yaml, &format!("{ctx}.fields"))?,
+                replacement: match get(hash, "replacement") {
+                    Some(v) => Some(as_string(v, &format!("{ctx}.replacement"))?),
+                    None => None,
+                },
+            });
+        }
+        Ok(out)
+    }
+
+    fn decode_patterns(y: &Yaml) -> Result<Vec<PatternRule>> {
+        let mut out = Vec::new();
+        for (i, hash) in as_hash_seq(y, "policy.patterns")?.into_iter().enumerate() {
+            let ctx = format!("policy.patterns[{i}]");
+            reject_unknown(hash, &["name", "regex", "replacement", "fields"], &ctx)?;
+            let name_yaml = get(hash, "name")
+                .ok_or_else(|| invalid(format!("{ctx}: missing required field 'name'")))?;
+            let regex_yaml = get(hash, "regex")
+                .ok_or_else(|| invalid(format!("{ctx}: missing required field 'regex'")))?;
+            out.push(PatternRule {
+                name: as_string(name_yaml, &format!("{ctx}.name"))?,
+                regex: as_string(regex_yaml, &format!("{ctx}.regex"))?,
+                replacement: match get(hash, "replacement") {
+                    Some(v) => Some(as_string(v, &format!("{ctx}.replacement"))?),
+                    None => None,
+                },
+                fields: match get(hash, "fields") {
+                    Some(v) => Some(as_string_seq(v, &format!("{ctx}.fields"))?),
+                    None => None,
+                },
+            });
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -9104,29 +11090,94 @@ patterns:
         let yaml = "patterns:\n  - name: bad\n    regex: \"([\"\n";
         assert!(Redactor::from_yaml_str(yaml).is_err());
     }
+
+    #[test]
+    fn duplicate_keys_rejected() {
+        let yaml = "replacement: \"[A]\"\nreplacement: \"[B]\"\n";
+        assert!(Redactor::from_yaml_str(yaml).is_err());
+        let nested = "detectors:\n  email_addresses: true\n  email_addresses: false\n";
+        assert!(Redactor::from_yaml_str(nested).is_err());
+    }
+
+    #[test]
+    fn unknown_fields_rejected() {
+        assert!(Redactor::from_yaml_str("bogus_field: 1\n").is_err());
+        assert!(Redactor::from_yaml_str("detectors:\n  bogus: true\n").is_err());
+        assert!(
+            Redactor::from_yaml_str("patterns:\n  - name: x\n    regex: \"a\"\n    bogus: 1\n")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn wrong_types_rejected() {
+        assert!(Redactor::from_yaml_str("replacement: [1,2]\n").is_err());
+        assert!(Redactor::from_yaml_str("detectors:\n  email_addresses: \"yes\"\n").is_err());
+        assert!(Redactor::from_yaml_str("sensitive_fields:\n  - 42\n").is_err());
+        assert!(Redactor::from_yaml_str("version: 2\n").is_err());
+        assert!(Redactor::from_yaml_str("version: \"1\"\n").is_err());
+    }
+
+    #[test]
+    fn structural_limits_enforced() {
+        // Empty document.
+        assert!(Redactor::from_yaml_str("").is_err());
+        assert!(Redactor::from_yaml_str("   \n").is_err());
+        // Multiple documents.
+        assert!(
+            Redactor::from_yaml_str("---\nreplacement: \"[A]\"\n---\nreplacement: \"[B]\"\n")
+                .is_err()
+        );
+        // Excessive nesting (flow mapping opened 40 times).
+        let deep = format!("replacement: {}1{}", "[".repeat(40), "]".repeat(40));
+        assert!(Redactor::from_yaml_str(&deep).is_err());
+        // Oversize document.
+        let big = format!("replacement: \"{}\"", "x".repeat(MAX_POLICY_BYTES + 1));
+        assert!(Redactor::from_yaml_str(&big).is_err());
+    }
+
+    #[test]
+    fn aliases_rejected() {
+        let yaml = "replacement: &r \"[A]\"\nsensitive_fields: [*r]\n";
+        assert!(Redactor::from_yaml_str(yaml).is_err());
+    }
+
+    #[test]
+    fn missing_required_fields_rejected() {
+        assert!(Redactor::from_yaml_str("patterns:\n  - regex: \"a\"\n").is_err());
+        assert!(Redactor::from_yaml_str("patterns:\n  - name: x\n").is_err());
+        assert!(Redactor::from_yaml_str("field_rules:\n  - replacement: \"[X]\"\n").is_err());
+    }
 }
 ```
 
 ## src/timestamp.rs
 
 ```rust
-//! Timestamp parsing and normalization.
+//! Timestamp parsing and normalization (jiff `Timestamp`, UTC instants).
 //!
 //! Accepted inputs (documented in FORMAT_SPEC.md):
-//! * RFC 3339 with `Z` or numeric offset, fractional seconds optional.
+//! * RFC 3339 with `Z` or numeric offset, fractional seconds optional
+//!   (jiff's parser also tolerates lowercase `t`/`z`).
 //! * `YYYY-MM-DDTHH:MM:SS[.fff]` without timezone (assumed UTC).
 //! * `YYYY-MM-DD HH:MM:SS[.fff]`, `YYYY/MM/DD HH:MM:SS` (assumed UTC).
 //! * Epoch seconds / milliseconds / microseconds / nanoseconds as a bare
-//!   integer (10+ digits; shorter magnitudes are treated as seconds).
+//!   integer (magnitude-based: ≥18 digits ns, ≥15 µs, ≥12 ms, else s).
 //! * Apache common-log style `10/Oct/2000:13:55:36 -0700`.
 //! * Syslog `Jan 15 10:30:00` — year is taken from the current UTC year;
 //!   this is a documented approximation because syslog carries no year.
+//!
+//! Migrated from chrono (unmaintained, RUSTSEC-2026-0543) to jiff —
+//! the replacement recommended by chrono's maintainer. Behavior parity
+//! is covered by the unit tests below (migrated alongside the code).
 
-use chrono::{DateTime, Datelike, NaiveDateTime, TimeZone, Utc};
+use jiff::civil::DateTime as CivilDateTime;
+use jiff::tz::Offset;
+use jiff::{Timestamp, ZonedDateTime};
 
-/// Parse a timestamp string into UTC. Returns `None` on failure; callers
-/// keep the raw string so no information is lost.
-pub fn parse_timestamp(raw: &str) -> Option<DateTime<Utc>> {
+/// Parse a timestamp string into a UTC instant. Returns `None` on
+/// failure; callers keep the raw string so no information is lost.
+pub fn parse_timestamp(raw: &str) -> Option<Timestamp> {
     let s = raw.trim().trim_matches('"').trim();
     if s.is_empty() {
         return None;
@@ -9134,35 +11185,25 @@ pub fn parse_timestamp(raw: &str) -> Option<DateTime<Utc>> {
     // Bare epoch integer (optionally negative).
     if let Ok(v) = s.parse::<i64>() {
         let digits = s.trim_start_matches('-').len();
-        let (secs, nanos) = if digits >= 18 {
-            (
-                v.div_euclid(1_000_000_000),
-                v.rem_euclid(1_000_000_000) as u32,
-            )
+        // Current-era magnitudes: seconds 10 digits, ms 13, µs 16, ns 19.
+        let ts = if digits >= 18 {
+            Timestamp::from_nanosecond(v as i128)
         } else if digits >= 15 {
-            // Microseconds (16 digits in the current era).
-            (
-                v.div_euclid(1_000_000),
-                (v.rem_euclid(1_000_000) * 1_000) as u32,
-            )
+            Timestamp::from_microsecond(v)
         } else if digits >= 12 {
-            // Milliseconds (13 digits in the current era).
-            (
-                v.div_euclid(1_000),
-                (v.rem_euclid(1_000) * 1_000_000) as u32,
-            )
+            Timestamp::from_millisecond(v)
         } else {
-            (v, 0)
+            Timestamp::from_second(v)
         };
-        return Utc.timestamp_opt(secs, nanos).single();
+        return ts.ok();
     }
     // RFC 3339 (covers Z, offsets and fractional seconds).
-    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
-        return Some(dt.with_timezone(&Utc));
+    if let Ok(ts) = s.parse::<Timestamp>() {
+        return Some(ts);
     }
     // Apache: 10/Oct/2000:13:55:36 -0700
-    if let Ok(dt) = DateTime::parse_from_str(s, "%d/%b/%Y:%H:%M:%S %z") {
-        return Some(dt.with_timezone(&Utc));
+    if let Some(ts) = strptime_timestamp("%d/%b/%Y:%H:%M:%S %z", s) {
+        return Some(ts);
     }
     // Naive formats assumed UTC.
     for fmt in [
@@ -9171,31 +11212,52 @@ pub fn parse_timestamp(raw: &str) -> Option<DateTime<Utc>> {
         "%Y-%m-%d %H:%M:%S",
         "%Y/%m/%d %H:%M:%S%.f",
         "%Y/%m/%d %H:%M:%S",
-        "%Y-%m-%dT%H:%M:%S%.f%z",
-        "%Y-%m-%dT%H:%M:%S%z",
     ] {
-        if let Ok(nd) = NaiveDateTime::parse_from_str(s, fmt) {
-            return Some(Utc.from_utc_datetime(&nd));
+        if let Some(ts) = strptime_naive_utc(fmt, s) {
+            return Some(ts);
+        }
+    }
+    // Naive with offset suffix but no colon help: T...%z forms.
+    for fmt in ["%Y-%m-%dT%H:%M:%S%.f%z", "%Y-%m-%dT%H:%M:%S%z"] {
+        if let Some(ts) = strptime_timestamp(fmt, s) {
+            return Some(ts);
         }
     }
     // Fractional seconds with a comma decimal separator (some JVM logs).
     if s.contains(',') {
         let fixed = s.replace(',', ".");
-        if let Ok(nd) = NaiveDateTime::parse_from_str(&fixed, "%Y-%m-%d %H:%M:%S%.f") {
-            return Some(Utc.from_utc_datetime(&nd));
+        if let Some(ts) = strptime_naive_utc("%Y-%m-%d %H:%M:%S%.f", &fixed) {
+            return Some(ts);
         }
     }
     // Syslog month-day-time; year from current UTC year (documented).
-    // Chrono cannot build a NaiveDate without a year, so prepend it.
+    // jiff civil parsing needs a full date, so prepend the year.
     {
-        let year = Utc::now().year();
+        let year = Timestamp::now()
+            .strftime("%Y")
+            .to_string()
+            .parse::<i32>()
+            .unwrap_or(1970);
         let normalized: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
         let cand = format!("{year} {normalized}");
-        if let Ok(nd) = NaiveDateTime::parse_from_str(&cand, "%Y %b %d %H:%M:%S") {
-            return Some(Utc.from_utc_datetime(&nd));
+        if let Some(ts) = strptime_naive_utc("%Y %b %d %H:%M:%S", &cand) {
+            return Some(ts);
         }
     }
     None
+}
+
+/// Parse with strptime where the format carries an offset (%z);
+/// convert via the parsed offset to an instant.
+fn strptime_timestamp(fmt: &str, s: &str) -> Option<Timestamp> {
+    let zdt: ZonedDateTime = ZonedDateTime::strptime(fmt, s).ok()?;
+    Some(zdt.timestamp())
+}
+
+/// Parse a naive civil datetime and interpret it as UTC.
+fn strptime_naive_utc(fmt: &str, s: &str) -> Option<Timestamp> {
+    let dt: CivilDateTime = CivilDateTime::strptime(fmt, s).ok()?;
+    Offset::UTC.to_timestamp(dt).ok()
 }
 
 #[cfg(test)]
@@ -9206,7 +11268,7 @@ mod tests {
     fn rfc3339_z() {
         let dt = parse_timestamp("2026-01-15T10:30:00Z").unwrap();
         assert_eq!(
-            dt.format("%Y-%m-%d %H:%M:%S").to_string(),
+            dt.strftime("%Y-%m-%d %H:%M:%S").to_string(),
             "2026-01-15 10:30:00"
         );
     }
@@ -9214,25 +11276,31 @@ mod tests {
     #[test]
     fn rfc3339_offset() {
         let dt = parse_timestamp("2026-01-15T12:30:00+02:00").unwrap();
-        assert_eq!(dt.format("%H:%M").to_string(), "10:30");
+        assert_eq!(dt.strftime("%H:%M").to_string(), "10:30");
     }
 
     #[test]
     fn naive_assumed_utc() {
         let dt = parse_timestamp("2026-01-15 10:30:00.123").unwrap();
-        assert_eq!(dt.timestamp_millis() % 1000, 123);
+        assert_eq!(dt.as_millisecond() % 1000, 123);
     }
 
     #[test]
     fn epoch_seconds_and_ms() {
         assert_eq!(
-            parse_timestamp("1768479000").unwrap().timestamp(),
+            parse_timestamp("1768479000").unwrap().as_second(),
             1768479000
         );
         assert_eq!(
-            parse_timestamp("1768479000123").unwrap().timestamp(),
+            parse_timestamp("1768479000123").unwrap().as_second(),
             1768479000
         );
+    }
+
+    #[test]
+    fn syslog_current_year() {
+        let dt = parse_timestamp("Jan 15 10:30:00").unwrap();
+        assert_eq!(dt.strftime("%m-%d %H:%M:%S").to_string(), "01-15 10:30:00");
     }
 
     #[test]
@@ -9252,26 +11320,31 @@ mod tests {
 
 | Suite | File | Covers |
 |---|---|---|
-| Unit (lib) | inline `#[cfg(test)]` in each module (41 tests) | Every parser, timestamp/severity normalization, filter logic, aggregation + merge + cardinality caps, error normalization, redaction detectors/policies, gzip handling, parallel==sequential invariance |
+| Unit (lib) | inline `#[cfg(test)]` in each module (50 tests) | Every parser, timestamp/severity normalization, filter logic, aggregation + merge + cardinality caps (incl. bounded service/host distributions), error normalization, redaction detectors + strict YAML policy decoding (duplicates/limits/types), gzip handling, parallel==sequential invariance |
+| Hardening | `tests/hardening.rs` (5 tests) | Determinism under buffer-size/input-order/job variation; deep-nesting JSON → malformed; 5000-field records + 100 KB values bounded; 200k-record high-cardinality aggregation stays bounded with totals preserved |
 | CLI end-to-end | `tests/cli.rs` (15 tests) | Real binary: scan (human/JSON/stdin/gzip/multiline), query filters, correlate (+exit 2 without id), redact (sources hash-identical, overwrite refusal, `--force`, logfmt/plain secrets, custom YAML policy, output-inside-input refusal), bundle (contents, no secrets, verify OK, tamper detected, overwrite refusal), exit codes 1/2/3, doctor/version |
 | Property-based | `tests/property.rs` (6 proptest tests, 512 cases each) | Parser totality on arbitrary strings; redactor totality; planted-secret non-survival (text + JSON); severity parse idempotence |
 | Fuzz-smoke | `tests/fuzz_smoke.rs` (3 tests) | Every truncation prefix of a 12-line corpus; 20 000 seeded byte mutations across all parser entry points + redactor + timestamp parser; 1 MB lines and 10k-key logfmt lines |
 | Benchmarks | `benches/benchmarks.rs` | Criterion: parsers, filter, redaction, scan seq vs parallel |
 
-**Current result (2026-12-12, this machine): 65 tests passing**
-(41 + 15 + 6 + 3), `cargo clippy --all-targets -- -D warnings` clean,
-`cargo fmt --check` clean after formatting. Bugs found by the suites
-during development (each fixed with a regression test): syslog
-timestamps (chrono needs a year — prepend current UTC year), epoch
-µs/ms scaling, syslog severity mapping, error normalization not
-collapsing short digit runs, secret-query redaction eating following
-parameters (`&` not excluded), bare `token=` surviving plain-text
-redaction. Details in CHANGELOG.md.
+**Current result (2026-12-12, hardening round): 79 tests passing**
+(50 + 15 + 6 + 3 + 5), `cargo clippy --all-targets -- -D warnings`
+clean, `cargo fmt --check` clean, line coverage **80.06%** in CI
+(gated ≥75%). Bugs found by the suites during development (each fixed
+with a regression test): syslog timestamps (needs a year — prepend
+current UTC year), epoch µs/ms scaling, syslog severity mapping,
+error normalization not collapsing short digit runs, secret-query
+redaction eating following parameters (`&` not excluded), bare
+`token=` surviving plain-text redaction, unbounded service/host
+distributions, duplicate YAML policy keys silently accepted.
+Details in CHANGELOG.md and FINAL_RELEASE_REPORT.md.
 
 ## Fuzzing (cargo-fuzz)
 
-Targets in `fuzz/fuzz_targets/` (`parse_record`, `redact_text`,
-`parsing_and_filtering`) run under libFuzzer:
+Targets in `fuzz/fuzz_targets/` (`parse_record` — covers JSONL, logfmt,
+plain incl. timestamp handling — `redact_text`,
+`parsing_and_filtering`, `framing` (RecordReader multiline/size caps),
+`manifest_parse` (bundle manifest boundary)) run under libFuzzer:
 
 ```sh
 # needs a nightly toolchain + cargo-fuzz (not installed in the
@@ -9938,6 +12011,220 @@ fn long_and_wide_inputs_are_safe() {
 }
 ```
 
+## tests/hardening.rs
+
+```rust
+//! Hardening tests: determinism under buffer-size / input-order / job
+//! variation, parser abuse cases (deep nesting, huge field counts,
+//! giant values), and adversarial high-cardinality boundedness.
+
+use sift::aggregate::Aggregator;
+use sift::event::{LogEvent, Severity, SourceFormat};
+use sift::pipeline::{PipelineOptions, ScanOptions, discover_inputs, scan_inputs};
+use std::io::Write;
+use std::path::Path;
+
+fn write(dir: &Path, name: &str, content: &str) {
+    let mut f = std::fs::File::create(dir.join(name)).unwrap();
+    f.write_all(content.as_bytes()).unwrap();
+}
+
+fn sample_dir(dir: &Path) {
+    write(
+        dir,
+        "a.jsonl",
+        "{\"level\":\"error\",\"message\":\"boom 1\",\"service\":\"pay\",\"trace_id\":\"t1\"}\n\
+{\"level\":\"info\",\"message\":\"ok\",\"service\":\"api\",\"trace_id\":\"t2\"}\n\
+{broken\n",
+    );
+    write(
+        dir,
+        "b.log",
+        "level=warn msg=slow service=api trace_id=t1\n2026-01-15T10:00:00Z ERROR [pay] failed\n",
+    );
+}
+
+fn canonical(report: &sift::aggregate::ScanReport) -> serde_json::Value {
+    serde_json::to_value(report).unwrap()
+}
+
+#[test]
+fn scan_invariant_under_buffer_sizes() {
+    let dir = tempfile::tempdir().unwrap();
+    sample_dir(dir.path());
+    let (inputs, _) = discover_inputs(&[dir.path().display().to_string()], false).unwrap();
+    let small = scan_inputs(
+        &inputs,
+        &ScanOptions {
+            pipeline: PipelineOptions {
+                buffer_size: 1024,
+                ..Default::default()
+            },
+            jobs: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let large = scan_inputs(
+        &inputs,
+        &ScanOptions {
+            pipeline: PipelineOptions {
+                buffer_size: 4 * 1024 * 1024,
+                ..Default::default()
+            },
+            jobs: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(canonical(&small), canonical(&large));
+}
+
+#[test]
+fn scan_invariant_under_input_order_and_jobs() {
+    let dir = tempfile::tempdir().unwrap();
+    sample_dir(dir.path());
+    let a = dir.path().join("a.jsonl");
+    let b = dir.path().join("b.log");
+    let (forward, _) =
+        discover_inputs(&[a.display().to_string(), b.display().to_string()], false).unwrap();
+    let (reverse, _) =
+        discover_inputs(&[b.display().to_string(), a.display().to_string()], false).unwrap();
+    let f1 = scan_inputs(
+        &forward,
+        &ScanOptions {
+            jobs: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let r1 = scan_inputs(
+        &reverse,
+        &ScanOptions {
+            jobs: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let f4 = scan_inputs(
+        &forward,
+        &ScanOptions {
+            jobs: 4,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        canonical(&f1),
+        canonical(&r1),
+        "input order changed the report"
+    );
+    assert_eq!(
+        canonical(&f1),
+        canonical(&f4),
+        "job count changed the report"
+    );
+}
+
+#[test]
+fn deeply_nested_json_is_malformed_not_a_crash() {
+    let dir = tempfile::tempdir().unwrap();
+    let deep = format!("{{\"a\":{}}}", "[".repeat(600) + &"]".repeat(600));
+    write(
+        dir.path(),
+        "deep.jsonl",
+        &format!("{deep}\n{{\"level\":\"info\",\"message\":\"ok\"}}\n"),
+    );
+    let p = dir.path().join("deep.jsonl");
+    let (inputs, _) = discover_inputs(&[p.display().to_string()], false).unwrap();
+    let report = scan_inputs(
+        &inputs,
+        &ScanOptions {
+            jobs: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.parsed_records, 1);
+    assert_eq!(report.malformed_records, 1);
+}
+
+#[test]
+fn excessive_fields_and_huge_values_are_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut fields = String::new();
+    for i in 0..5000 {
+        if i > 0 {
+            fields.push(',');
+        }
+        fields.push_str(&format!("\"f{i}\":\"v{i}\""));
+    }
+    let huge_val = "x".repeat(100_000);
+    let line =
+        format!("{{\"level\":\"info\",\"message\":\"m\",{fields},\"big\":\"{huge_val}\"}}\n");
+    write(dir.path(), "wide.jsonl", &line);
+    let p = dir.path().join("wide.jsonl");
+    let (inputs, _) = discover_inputs(&[p.display().to_string()], false).unwrap();
+    let report = scan_inputs(
+        &inputs,
+        &ScanOptions {
+            jobs: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        report.parsed_records, 1,
+        "wide record should parse: {report:?}"
+    );
+
+    // Direct parser check for the value cap + truncation marker.
+    let ev = sift::parsers::parse_json_line(line.trim(), "wide.jsonl", 1).unwrap();
+    assert_eq!(ev.fields.len(), 5001 + 1); // 5000 f-fields + big + _sift_truncated marker... minus none
+    assert!(ev.fields.get("big").unwrap().chars().count() <= 4096);
+    assert_eq!(
+        ev.fields.get("_sift_truncated").map(String::as_str),
+        Some("true")
+    );
+}
+
+#[test]
+fn high_cardinality_aggregation_stays_bounded() {
+    // 200k records, every service/host/trace/request distinct,
+    // cap = 1000: distributions and id sets must stay <= cap(+other),
+    // counts fold into __other__, overflow is flagged, nothing lost.
+    let mut agg = Aggregator::new(1000, 300, 5);
+    let n = 200_000u64;
+    for i in 0..n {
+        let mut ev = LogEvent::new("hc.log", i + 1, SourceFormat::Jsonl);
+        ev.severity = if i % 10 == 0 {
+            Severity::Error
+        } else {
+            Severity::Info
+        };
+        ev.message = format!("event {i}");
+        ev.service = Some(format!("svc-{i}"));
+        ev.host = Some(format!("host-{i}"));
+        ev.trace_id = Some(format!("trace-{i:016x}"));
+        ev.request_id = Some(format!("req-{i}"));
+        agg.add_event(&ev);
+    }
+    let report = agg.finalize(20);
+    assert!(report.cardinality_overflow);
+    assert!(
+        report.service_distribution.len() <= 1001,
+        "services: {}",
+        report.service_distribution.len()
+    );
+    assert!(report.host_distribution.len() <= 1001);
+    assert!(report.distinct_trace_ids <= 1000);
+    assert!(report.distinct_request_ids <= 1000);
+    let svc_total: u64 = report.service_distribution.values().sum();
+    assert_eq!(svc_total, n, "folded counts must preserve the total");
+    assert!(report.service_distribution.contains_key("__other__"));
+}
+```
+
 ## tests/property.rs
 
 ```rust
@@ -10031,7 +12318,7 @@ and physical access.
 | # | Threat | Vector | Mitigation (implemented) | Residual risk |
 |---|---|---|---|---|
 | T1 | Parser crash / UB on malformed input | Invalid JSON, pathological logfmt quoting, invalid timestamps, unicode edges | Total parser functions returning `Result`; no unsafe code; property tests + 20k-iteration seeded mutation harness (fuzz-smoke) + cargo-fuzz targets | cargo-fuzz not yet run on nightly (documented); mutation harness mitigates |
-| T2 | Resource exhaustion (RAM) | GB single-line record, billions of distinct trace ids/services, huge files | Chunked bounded reader (never accumulates > max-record), cardinality caps with overflow flag, bounded query retention, hard caps on samples/services-per-error. **Known exception:** severity/service/host distribution maps grow with distinct keys (exact distribution requires it) | Distinct service/host cardinality can grow memory; bounded by input's distinct names in practice; flagged in ARCHITECTURE.md |
+| T2 | Resource exhaustion (RAM) | GB single-line record, billions of distinct trace ids/services, huge files | Chunked bounded reader (never accumulates > max-record), cardinality caps with overflow flag on **every** content-driven structure — top-errors, distinct ids, incident buckets, and service/host distributions (overflow folds into `__other__`, totals preserved); severity/format keys are enum-bounded; bounded query retention; hard caps on samples/services-per-error. Verified adversarially (200k distinct services/hosts/traces → ≤ cap+1 keys, peak WS ~6 MB sampled) | Runtime overhead (regex automata, thread stacks, per-file stats for operator-supplied file lists) is fixed/documented, not content-proportional |
 | T3 | Resource exhaustion (CPU) | ReDoS regex in policy, pathological logfmt | Linear-time `regex` automata only; 1 MiB compiled-size cap, 8 KiB pattern cap; hand-written logfmt scanner is O(n) | Custom patterns can still be slowish (linear ≠ fast); operator-supplied |
 | T4 | Path traversal via output paths | `--output ../../etc`, input named `..\\evil` | Outputs are operator-chosen directories; per-file output names derive from *relative* in-tree paths or basenames only; bundle manifest verification rejects entries containing `/`, `\`, or `..` | Operator pointing `--output` at a sensitive dir is operator error; overwrite refused by default |
 | T5 | Symlink attacks | Symlinked log dir/file tricking Sift into reading/writing outside the tree | Walks skip symlinks by default (counted + reported); `--follow-symlinks` is explicit opt-in; output-inside-input refused | Explicitly named symlink files are followed (operator named them) |

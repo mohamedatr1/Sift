@@ -143,7 +143,7 @@ impl SourceFormat {
 pub struct LogEvent {
     /// Parsed timestamp (UTC), if one could be recognized.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub timestamp: Option<chrono::DateTime<chrono::Utc>>,
+    pub timestamp: Option<jiff::Timestamp>,
     /// Timestamp exactly as it appeared in the source, if present.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp_raw: Option<String>,

@@ -181,6 +181,26 @@ try {
   $tamp = (& $sift verify-bundle (Join-Path $WorkDir "bundle-tamper") 2>&1 | Out-String)
   Check "tampered bundle detected" ($LASTEXITCODE -ne 0 -and $tamp -match 'mismatch')
 
+  # ---- adversarial high-cardinality ----------------------------------------
+  $hcDir = Join-Path $WorkDir "highcard"; New-Item -ItemType Directory -Force $hcDir | Out-Null
+  $hcFile = Join-Path $hcDir "hc.jsonl"
+  $sb2 = New-Object System.Text.StringBuilder
+  for ($i = 0; $i -lt 200000; $i++) {
+    [void]$sb2.AppendLine(('{{"level":"error","message":"e{0}","service":"svc-{0}","host":"host-{0}","trace_id":"t{0}","request_id":"r{0}"}}' -f $i))
+  }
+  [System.IO.File]::WriteAllText($hcFile, $sb2.ToString())
+  $outJson = Join-Path $env:TEMP "sift-hc-out.json"
+  $hcProc = Start-Process -FilePath $sift -ArgumentList @("scan", "--max-cardinality", "1000", "--format", "json", $hcFile) -PassThru -NoNewWindow -RedirectStandardOutput $outJson
+  $hcPeak = 0L
+  while (-not $hcProc.HasExited) { try { $hcProc.Refresh(); if ($hcProc.WorkingSet64 -gt $hcPeak) { $hcPeak = $hcProc.WorkingSet64 } } catch {}; Start-Sleep -Milliseconds 25 }
+  $hc = Get-Content $outJson -Raw | ConvertFrom-Json
+  $svcKeys = @($hc.service_distribution.PSObject.Properties).Count
+  $svcTotal = 0; foreach ($p in $hc.service_distribution.PSObject.Properties) { $svcTotal += [long]$p.Value }
+  Check "high-cardinality: service distribution bounded (<=1001 keys)" ($svcKeys -le 1001) ("keys=$svcKeys")
+  Check "high-cardinality: overflow flagged + __other__ bucket present" ($hc.cardinality_overflow -and $null -ne $hc.service_distribution.__other__)
+  Check "high-cardinality: folded counts preserve total" ($svcTotal -eq 200000) ("sum=$svcTotal")
+  Check "high-cardinality: peak WS bounded (<300MB)" ($hcPeak -lt 300MB) ("peak={0:N1}MB" -f ($hcPeak/1MB))
+
   # ---- exit codes & misc ---------------------------------------------------
   $emptyDir = Join-Path $WorkDir "empty"; New-Item -ItemType Directory -Force $emptyDir | Out-Null
   & $sift scan $emptyDir 2>$null | Out-Null

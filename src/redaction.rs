@@ -18,6 +18,13 @@ use std::path::Path;
 /// Default replacement text.
 pub const DEFAULT_REPLACEMENT: &str = "[REDACTED]";
 
+/// Hard cap on redaction-policy document size (bytes).
+pub const MAX_POLICY_BYTES: usize = 256 * 1024;
+/// Hard cap on YAML nesting depth in a policy document.
+pub const MAX_POLICY_DEPTH: usize = 32;
+/// Hard cap on YAML events in a policy document.
+pub const MAX_POLICY_EVENTS: usize = 100_000;
+
 fn default_true() -> bool {
     true
 }
@@ -295,18 +302,32 @@ impl Redactor {
     }
 
     /// Load a policy from a YAML file and compile it.
+    /// The file is read with a hard size cap (`MAX_POLICY_BYTES`);
+    /// oversize policies are rejected before parsing.
     pub fn from_yaml_file(path: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path).map_err(|e| SiftError::Io {
+        use std::io::Read;
+        let f = std::fs::File::open(path).map_err(|e| SiftError::Io {
             path: Some(path.to_path_buf()),
             source: e,
         })?;
+        let mut text = String::new();
+        f.take((MAX_POLICY_BYTES + 1) as u64)
+            .read_to_string(&mut text)
+            .map_err(|e| SiftError::Io {
+                path: Some(path.to_path_buf()),
+                source: e,
+            })?;
         Self::from_yaml_str(&text)
     }
 
     /// Load a policy from a YAML string.
+    ///
+    /// Hardened parsing (see `policy_yaml`): size cap, nesting-depth
+    /// cap, event cap, duplicate-key rejection, single-document only,
+    /// no aliases, strict field/type validation (unknown fields are
+    /// rejected). Policy schema is v1 (see FORMAT_SPEC.md).
     pub fn from_yaml_str(text: &str) -> Result<Self> {
-        let policy: RedactionPolicy = serde_yaml::from_str(text)
-            .map_err(|e| SiftError::InvalidPolicy(format!("YAML parse error: {e}")))?;
+        let policy = policy_yaml::parse_policy(text)?;
         Self::from_policy(&policy)
     }
 
@@ -472,6 +493,380 @@ impl Redactor {
     }
 }
 
+/// Strict, bounded YAML policy parsing on top of yaml-rust2 (pure Rust).
+///
+/// Replaces the deprecated `serde_yaml`/`unsafe-libyaml` stack.
+/// Guarantees: size cap, depth cap, event cap, single document,
+/// duplicate mapping keys rejected, aliases rejected, unknown fields
+/// rejected, exact type checks. Errors name field paths only — never
+/// policy values.
+mod policy_yaml {
+    use super::{
+        DetectorConfig, FieldRule, MAX_POLICY_BYTES, MAX_POLICY_DEPTH, MAX_POLICY_EVENTS,
+        PatternRule, RedactionPolicy,
+    };
+    use crate::error::{Result, SiftError};
+    use std::collections::HashSet;
+    use yaml_rust2::parser::{Event, EventReceiver, Parser};
+    use yaml_rust2::{Yaml, YamlLoader};
+
+    fn invalid(msg: String) -> SiftError {
+        SiftError::InvalidPolicy(msg)
+    }
+
+    /// Validation pass over the event stream: caps + duplicate keys.
+    #[derive(Default)]
+    struct Validator {
+        depth: usize,
+        events: usize,
+        documents: usize,
+        // Stack of mapping-key sets; None frame = sequence.
+        stack: Vec<Option<HashSet<String>>>,
+        // Whether the innermost mapping expects a key next.
+        expect_key: Vec<bool>,
+        error: Option<String>,
+    }
+
+    impl Validator {
+        fn fail(&mut self, msg: &str) {
+            if self.error.is_none() {
+                self.error = Some(msg.to_string());
+            }
+        }
+        fn note_value_slot(&mut self) {
+            // A value (scalar or collection) just occupied a slot in the
+            // parent mapping: toggle its key expectation.
+            if let Some(top) = self.expect_key.last_mut() {
+                *top = !*top;
+            }
+        }
+    }
+
+    impl EventReceiver for Validator {
+        fn on_event(&mut self, ev: Event) {
+            if self.error.is_some() {
+                return;
+            }
+            self.events += 1;
+            if self.events > MAX_POLICY_EVENTS {
+                self.fail("policy document exceeds maximum event count");
+                return;
+            }
+            match ev {
+                Event::StreamStart | Event::StreamEnd | Event::Nothing => {}
+                Event::DocumentStart => {
+                    self.documents += 1;
+                    if self.documents > 1 {
+                        self.fail("policy must contain exactly one document");
+                    }
+                }
+                Event::DocumentEnd => {}
+                Event::Scalar(value, _, _, _) => {
+                    let is_key = self.stack.last().map(|f| f.is_some()).unwrap_or(false)
+                        && self.expect_key.last().copied().unwrap_or(false);
+                    if is_key {
+                        let frame = self.stack.last_mut().expect("mapping frame");
+                        if let Some(set) = frame {
+                            if !set.insert(value) {
+                                self.fail("duplicate key in policy mapping");
+                                return;
+                            }
+                        }
+                    }
+                    self.note_value_slot();
+                }
+                Event::Alias(_) => {
+                    self.fail("YAML aliases are not supported in redaction policies");
+                }
+                Event::SequenceStart(_, _) | Event::MappingStart(_, _) => {
+                    self.depth += 1;
+                    if self.depth > MAX_POLICY_DEPTH {
+                        self.fail("policy document exceeds maximum nesting depth");
+                        return;
+                    }
+                    self.note_value_slot();
+                    if matches!(ev, Event::MappingStart(..)) {
+                        self.stack.push(Some(HashSet::new()));
+                        self.expect_key.push(true);
+                    } else {
+                        self.stack.push(None);
+                        self.expect_key.push(false);
+                    }
+                }
+                Event::SequenceEnd | Event::MappingEnd => {
+                    self.stack.pop();
+                    self.expect_key.pop();
+                    self.depth = self.depth.saturating_sub(1);
+                }
+            }
+        }
+    }
+
+    pub fn parse_policy(text: &str) -> Result<RedactionPolicy> {
+        if text.len() > MAX_POLICY_BYTES {
+            return Err(invalid(format!(
+                "policy document exceeds maximum size of {MAX_POLICY_BYTES} bytes"
+            )));
+        }
+        if text.trim().is_empty() {
+            return Err(invalid("empty policy document".to_string()));
+        }
+        // Validation pass (also surfaces scanner errors).
+        let mut validator = Validator::default();
+        let mut parser = Parser::new_from_str(text);
+        parser
+            .load(&mut validator, false)
+            .map_err(|e| invalid(format!("YAML parse error: {e}")))?;
+        if let Some(msg) = validator.error {
+            return Err(invalid(msg));
+        }
+        if validator.documents == 0 {
+            return Err(invalid("empty policy document".to_string()));
+        }
+        // Materialize and decode strictly.
+        let docs = YamlLoader::load_from_str(text)
+            .map_err(|e| invalid(format!("YAML parse error: {e}")))?;
+        if docs.len() != 1 {
+            return Err(invalid(
+                "policy must contain exactly one document".to_string(),
+            ));
+        }
+        decode_root(&docs[0])
+    }
+
+    fn type_name(y: &Yaml) -> &'static str {
+        match y {
+            Yaml::Real(_) => "number",
+            Yaml::Integer(_) => "integer",
+            Yaml::String(_) => "string",
+            Yaml::Boolean(_) => "boolean",
+            Yaml::Array(_) => "sequence",
+            Yaml::Hash(_) => "mapping",
+            Yaml::Alias(_) => "alias",
+            Yaml::Null => "null",
+            Yaml::BadValue => "invalid",
+        }
+    }
+
+    fn as_hash<'a>(y: &'a Yaml, ctx: &str) -> Result<&'a yaml_rust2::yaml::Hash> {
+        match y {
+            Yaml::Hash(h) => Ok(h),
+            Yaml::Alias(_) => Err(invalid(format!("{ctx}: YAML aliases are not supported"))),
+            other => Err(invalid(format!(
+                "{ctx}: expected a mapping, found {}",
+                type_name(other)
+            ))),
+        }
+    }
+
+    fn as_string(y: &Yaml, ctx: &str) -> Result<String> {
+        match y {
+            Yaml::String(s) => Ok(s.clone()),
+            Yaml::Alias(_) => Err(invalid(format!("{ctx}: YAML aliases are not supported"))),
+            other => Err(invalid(format!(
+                "{ctx}: expected a string, found {}",
+                type_name(other)
+            ))),
+        }
+    }
+
+    fn as_bool(y: &Yaml, ctx: &str) -> Result<bool> {
+        match y {
+            Yaml::Boolean(b) => Ok(*b),
+            Yaml::Alias(_) => Err(invalid(format!("{ctx}: YAML aliases are not supported"))),
+            other => Err(invalid(format!(
+                "{ctx}: expected a boolean, found {}",
+                type_name(other)
+            ))),
+        }
+    }
+
+    fn as_string_seq(y: &Yaml, ctx: &str) -> Result<Vec<String>> {
+        match y {
+            Yaml::Array(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for (i, item) in items.iter().enumerate() {
+                    out.push(as_string(item, &format!("{ctx}[{i}]"))?);
+                }
+                Ok(out)
+            }
+            Yaml::Alias(_) => Err(invalid(format!("{ctx}: YAML aliases are not supported"))),
+            other => Err(invalid(format!(
+                "{ctx}: expected a sequence, found {}",
+                type_name(other)
+            ))),
+        }
+    }
+
+    fn get<'a>(hash: &'a yaml_rust2::yaml::Hash, key: &str) -> Option<&'a Yaml> {
+        hash.get(&Yaml::String(key.to_string()))
+    }
+
+    fn reject_unknown(hash: &yaml_rust2::yaml::Hash, allowed: &[&str], ctx: &str) -> Result<()> {
+        for k in hash.keys() {
+            match k {
+                Yaml::String(s) if allowed.contains(&s.as_str()) => {}
+                Yaml::String(s) => {
+                    return Err(invalid(format!("{ctx}: unknown field '{s}'")));
+                }
+                other => {
+                    return Err(invalid(format!(
+                        "{ctx}: field names must be strings, found {}",
+                        type_name(other)
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn decode_root(root: &Yaml) -> Result<RedactionPolicy> {
+        let hash = as_hash(root, "policy")?;
+        reject_unknown(
+            hash,
+            &[
+                "version",
+                "replacement",
+                "detectors",
+                "sensitive_fields",
+                "field_rules",
+                "patterns",
+            ],
+            "policy",
+        )?;
+        let mut policy = RedactionPolicy::default();
+        if let Some(v) = get(hash, "version") {
+            match v {
+                Yaml::Integer(1) => policy.version = Some(1),
+                Yaml::Integer(n) => {
+                    return Err(invalid(format!(
+                        "unsupported policy version {n} (expected 1)"
+                    )));
+                }
+                other => {
+                    return Err(invalid(format!(
+                        "policy.version: expected integer 1, found {}",
+                        type_name(other)
+                    )));
+                }
+            }
+        }
+        if let Some(v) = get(hash, "replacement") {
+            policy.replacement = Some(as_string(v, "policy.replacement")?);
+        }
+        if let Some(v) = get(hash, "detectors") {
+            policy.detectors = decode_detectors(v)?;
+        }
+        if let Some(v) = get(hash, "sensitive_fields") {
+            policy.sensitive_fields = as_string_seq(v, "policy.sensitive_fields")?;
+        }
+        if let Some(v) = get(hash, "field_rules") {
+            policy.field_rules = decode_field_rules(v)?;
+        }
+        if let Some(v) = get(hash, "patterns") {
+            policy.patterns = decode_patterns(v)?;
+        }
+        Ok(policy)
+    }
+
+    fn decode_detectors(y: &Yaml) -> Result<DetectorConfig> {
+        let hash = as_hash(y, "policy.detectors")?;
+        reject_unknown(
+            hash,
+            &[
+                "authorization_header",
+                "bearer_tokens",
+                "key_assignments",
+                "secret_query_params",
+                "known_key_formats",
+                "email_addresses",
+            ],
+            "policy.detectors",
+        )?;
+        let mut d = DetectorConfig::default();
+        let set = |key: &str, slot: &mut bool| -> Result<()> {
+            if let Some(v) = get(hash, key) {
+                *slot = as_bool(v, &format!("policy.detectors.{key}"))?;
+            }
+            Ok(())
+        };
+        set("authorization_header", &mut d.authorization_header)?;
+        set("bearer_tokens", &mut d.bearer_tokens)?;
+        set("key_assignments", &mut d.key_assignments)?;
+        set("secret_query_params", &mut d.secret_query_params)?;
+        set("known_key_formats", &mut d.known_key_formats)?;
+        set("email_addresses", &mut d.email_addresses)?;
+        Ok(d)
+    }
+
+    fn as_hash_seq<'a>(y: &'a Yaml, ctx: &str) -> Result<Vec<&'a yaml_rust2::yaml::Hash>> {
+        match y {
+            Yaml::Array(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for (i, item) in items.iter().enumerate() {
+                    out.push(as_hash(item, &format!("{ctx}[{i}]"))?);
+                }
+                Ok(out)
+            }
+            Yaml::Alias(_) => Err(invalid(format!("{ctx}: YAML aliases are not supported"))),
+            other => Err(invalid(format!(
+                "{ctx}: expected a sequence, found {}",
+                type_name(other)
+            ))),
+        }
+    }
+
+    fn decode_field_rules(y: &Yaml) -> Result<Vec<FieldRule>> {
+        let mut out = Vec::new();
+        for (i, hash) in as_hash_seq(y, "policy.field_rules")?
+            .into_iter()
+            .enumerate()
+        {
+            let ctx = format!("policy.field_rules[{i}]");
+            reject_unknown(hash, &["name", "fields", "replacement"], &ctx)?;
+            let fields_yaml = get(hash, "fields")
+                .ok_or_else(|| invalid(format!("{ctx}: missing required field 'fields'")))?;
+            out.push(FieldRule {
+                name: match get(hash, "name") {
+                    Some(v) => Some(as_string(v, &format!("{ctx}.name"))?),
+                    None => None,
+                },
+                fields: as_string_seq(fields_yaml, &format!("{ctx}.fields"))?,
+                replacement: match get(hash, "replacement") {
+                    Some(v) => Some(as_string(v, &format!("{ctx}.replacement"))?),
+                    None => None,
+                },
+            });
+        }
+        Ok(out)
+    }
+
+    fn decode_patterns(y: &Yaml) -> Result<Vec<PatternRule>> {
+        let mut out = Vec::new();
+        for (i, hash) in as_hash_seq(y, "policy.patterns")?.into_iter().enumerate() {
+            let ctx = format!("policy.patterns[{i}]");
+            reject_unknown(hash, &["name", "regex", "replacement", "fields"], &ctx)?;
+            let name_yaml = get(hash, "name")
+                .ok_or_else(|| invalid(format!("{ctx}: missing required field 'name'")))?;
+            let regex_yaml = get(hash, "regex")
+                .ok_or_else(|| invalid(format!("{ctx}: missing required field 'regex'")))?;
+            out.push(PatternRule {
+                name: as_string(name_yaml, &format!("{ctx}.name"))?,
+                regex: as_string(regex_yaml, &format!("{ctx}.regex"))?,
+                replacement: match get(hash, "replacement") {
+                    Some(v) => Some(as_string(v, &format!("{ctx}.replacement"))?),
+                    None => None,
+                },
+                fields: match get(hash, "fields") {
+                    Some(v) => Some(as_string_seq(v, &format!("{ctx}.fields"))?),
+                    None => None,
+                },
+            });
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -549,5 +944,63 @@ patterns:
     fn bad_regex_rejected() {
         let yaml = "patterns:\n  - name: bad\n    regex: \"([\"\n";
         assert!(Redactor::from_yaml_str(yaml).is_err());
+    }
+
+    #[test]
+    fn duplicate_keys_rejected() {
+        let yaml = "replacement: \"[A]\"\nreplacement: \"[B]\"\n";
+        assert!(Redactor::from_yaml_str(yaml).is_err());
+        let nested = "detectors:\n  email_addresses: true\n  email_addresses: false\n";
+        assert!(Redactor::from_yaml_str(nested).is_err());
+    }
+
+    #[test]
+    fn unknown_fields_rejected() {
+        assert!(Redactor::from_yaml_str("bogus_field: 1\n").is_err());
+        assert!(Redactor::from_yaml_str("detectors:\n  bogus: true\n").is_err());
+        assert!(
+            Redactor::from_yaml_str("patterns:\n  - name: x\n    regex: \"a\"\n    bogus: 1\n")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn wrong_types_rejected() {
+        assert!(Redactor::from_yaml_str("replacement: [1,2]\n").is_err());
+        assert!(Redactor::from_yaml_str("detectors:\n  email_addresses: \"yes\"\n").is_err());
+        assert!(Redactor::from_yaml_str("sensitive_fields:\n  - 42\n").is_err());
+        assert!(Redactor::from_yaml_str("version: 2\n").is_err());
+        assert!(Redactor::from_yaml_str("version: \"1\"\n").is_err());
+    }
+
+    #[test]
+    fn structural_limits_enforced() {
+        // Empty document.
+        assert!(Redactor::from_yaml_str("").is_err());
+        assert!(Redactor::from_yaml_str("   \n").is_err());
+        // Multiple documents.
+        assert!(
+            Redactor::from_yaml_str("---\nreplacement: \"[A]\"\n---\nreplacement: \"[B]\"\n")
+                .is_err()
+        );
+        // Excessive nesting (flow mapping opened 40 times).
+        let deep = format!("replacement: {}1{}", "[".repeat(40), "]".repeat(40));
+        assert!(Redactor::from_yaml_str(&deep).is_err());
+        // Oversize document.
+        let big = format!("replacement: \"{}\"", "x".repeat(MAX_POLICY_BYTES + 1));
+        assert!(Redactor::from_yaml_str(&big).is_err());
+    }
+
+    #[test]
+    fn aliases_rejected() {
+        let yaml = "replacement: &r \"[A]\"\nsensitive_fields: [*r]\n";
+        assert!(Redactor::from_yaml_str(yaml).is_err());
+    }
+
+    #[test]
+    fn missing_required_fields_rejected() {
+        assert!(Redactor::from_yaml_str("patterns:\n  - regex: \"a\"\n").is_err());
+        assert!(Redactor::from_yaml_str("patterns:\n  - name: x\n").is_err());
+        assert!(Redactor::from_yaml_str("field_rules:\n  - replacement: \"[X]\"\n").is_err());
     }
 }

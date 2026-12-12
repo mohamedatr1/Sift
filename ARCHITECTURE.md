@@ -110,6 +110,9 @@ Bounded by explicit parameters:
 | Read buffer | `--buffer-size` | 64 KiB |
 | Single record | `--max-record-bytes` | 1 MiB |
 | Distinct top-error keys, trace/request id sets, incident buckets | `--max-cardinality` | 50 000 keys each |
+| Service/host distribution keys | `--max-cardinality` (overflow folds to `__other__`) | 50 000 |
+| Severity/format distribution keys | enum-bounded by construction | 8 / 3 |
+| Per-file statistics list | number of input files (operator-supplied) | — |
 | Services per error stat | hard cap | 16 |
 | Messages per incident bucket | hard cap | 256 |
 | Diagnostic samples | hard cap | 50 |
@@ -118,13 +121,16 @@ Bounded by explicit parameters:
 
 When a cardinality cap is hit the aggregator sets
 `cardinality_overflow`, stops admitting *new* keys (existing keys keep
-counting) and surfaces the flag in every report — counts become lower
-bounds and the report says so. Severity/service/host/format
-distributions are `BTreeMap`s over *observed keys*; in adversarial
-input with unbounded distinct service names these are the one
-structure that can grow with distinct values (they are required for an
-exact distribution; see verdict in DECISIONS/0004). Runtime overhead
-(regex automata, thread stacks) is fixed-cost and documented in
+counting) and surfaces the flag in every report. For service/host
+distributions the folded counts are preserved under an `"__other__"`
+key, so distribution totals always sum to the event count (named-key
+counts are exact; `__other__` is the aggregate of the tail). Distinct
+trace/request counts and top-error admission are lower bounds under
+overflow — the flag says so. Severity/format distributions are keyed
+by fixed enums (8/3 variants) and are bounded by construction.
+Per-event structured fields are bounded by the record-size cap (each
+value additionally capped at 4096 chars). Runtime overhead (regex
+automata, thread stacks) is fixed-cost and documented in
 PERFORMANCE.md measurements.
 
 ## Determinism
@@ -152,7 +158,11 @@ counted with reasons and the run continues.
 - `flate2` (rust_backend) — gzip streaming, no C dependency.
 - `rayon` — bounded thread pool for per-file parallelism.
 - `memchr` — line scanning and substring filters.
-- `chrono` — timestamps (serde support).
+- `jiff` — timestamps (maintained successor to unmaintained `chrono`;
+  MSRV 1.85). Serde emits RFC 3339 `Z` strings.
+- `yaml-rust2` — pure-Rust YAML 1.2 parser for redaction policies,
+  behind a strict bounded decoder (duplicate-key / depth / size caps);
+  replaces deprecated `serde_yaml` + `unsafe-libyaml`.
 - `sha2` — bundle checksums. `csv` — CSV output.
 - `tracing`/`tracing-subscriber` — stderr diagnostics, off by default
   (quiet unless `RUST_LOG` is set).

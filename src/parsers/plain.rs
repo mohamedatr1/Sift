@@ -20,7 +20,7 @@ use crate::event::{LogEvent, Severity, SourceFormat};
 use crate::timestamp::parse_timestamp;
 
 /// Try to consume a timestamp prefix. Returns (parsed, raw, bytes consumed).
-fn consume_timestamp(line: &str) -> (Option<chrono::DateTime<chrono::Utc>>, String, usize) {
+fn consume_timestamp(line: &str) -> (Option<jiff::Timestamp>, String, usize) {
     let t = line.trim_start();
     let offset = line.len() - t.len();
     // Bracketed: [2026-01-15T10:30:00Z] ...

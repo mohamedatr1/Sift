@@ -640,7 +640,7 @@ pub fn create_bundle(
         "format_version": 1,
         "tool": "sift",
         "tool_version": env!("CARGO_PKG_VERSION"),
-        "generated_from_latest_event": report.time_max.map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
+        "generated_from_latest_event": report.time_max.map(|t| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()),
         "note": "Content files are byte-reproducible for identical inputs and options. This manifest's own hash is not self-referential; verify with `sift verify-bundle`.",
         "inputs": input_meta,
         "files": manifest_files,
@@ -711,14 +711,28 @@ pub fn create_bundle(
     })
 }
 
+/// Parse and structurally validate a bundle manifest from text.
+/// Pure function (no filesystem access) — this is the fuzz boundary
+/// for untrusted manifest input.
+pub fn parse_manifest(text: &str) -> std::result::Result<serde_json::Value, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("invalid manifest.json: {e}"))?;
+    if v.get("format_version").and_then(|x| x.as_u64()) != Some(1) {
+        return Err("unsupported bundle format_version".to_string());
+    }
+    if v.get("files").and_then(|f| f.as_array()).is_none() {
+        return Err("manifest missing files array".to_string());
+    }
+    Ok(v)
+}
+
 /// Verify a bundle directory against its manifest hashes. Returns a list
 /// of problems (empty = valid).
 pub fn verify_bundle(dir: &Path) -> std::result::Result<Vec<String>, String> {
     let manifest_path = dir.join("manifest.json");
     let text = std::fs::read_to_string(&manifest_path)
         .map_err(|e| format!("cannot read manifest.json: {e}"))?;
-    let v: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| format!("invalid manifest.json: {e}"))?;
+    let v = parse_manifest(&text)?;
     if v.get("format_version").and_then(|x| x.as_u64()) != Some(1) {
         return Err("unsupported bundle format_version".to_string());
     }

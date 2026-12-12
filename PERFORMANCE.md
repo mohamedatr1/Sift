@@ -23,19 +23,30 @@ for scan benches: 200 000 generated JSONL records in 4 files
 
 | Benchmark | Median | Notes |
 |---|---|---|
-| parse one JSONL record | 6.76 µs | ~180-byte record, full `serde_json` parse + normalization |
-| parse one logfmt record | 8.34 µs | hand-written scanner |
-| parse one plain record | 1.93 µs | timestamp + severity heuristics |
-| filter 1 024 events (level+service) | 266 µs | ≈ 0.26 µs/event |
-| redact one secret-bearing line | 6.50 µs | 6 built-in detectors |
-| scan 200k JSONL, sequential | 1.399 s · 24.0 MiB/s | jobs=1 |
-| scan 200k JSONL, parallel | 0.907 s · 37.1 MiB/s | jobs=0 (8 threads, 4 files → ≤4 workers busy) |
+| parse one JSONL record | 5.76 µs | ~180-byte record, full `serde_json` parse + normalization |
+| parse one logfmt record | 4.71 µs | hand-written scanner |
+| parse one plain record | 1.03 µs | timestamp + severity heuristics |
+| filter 1 024 events (level+service) | 177 µs | ≈ 0.17 µs/event |
+| redact one secret-bearing line | 3.92 µs | 6 built-in detectors |
+| scan 200k JSONL, sequential | 0.919 s · 36.6 MiB/s | jobs=1 |
+| scan 200k JSONL, parallel | 0.511 s · 65.8 MiB/s | jobs=0 (8 threads, 4 files → ≤4 workers busy) |
 
 Interpretation: JSON parsing dominates scan cost (≈ 25 MB/s/core
 matches the per-record parse benchmark). Parallel speedup here is
 1.54× because only 4 files exist for 8 threads — file count caps
 useful workers in the per-file model (DECISIONS/0002). The 1M-record
 run below (also 4 files) shows the same shape.
+
+**Hardening-round re-measurement (chrono→jiff, bounded distributions):**
+numbers above are the *new* run. Versus the pre-migration run,
+per-record parses measured faster across the board (JSONL 6.76→5.76 µs,
+logfmt 8.34→4.71 µs, plain 1.93→1.03 µs; scan seq 24.0→36.6 MiB/s,
+parallel 37.1→65.8 MiB/s) with peak memory unchanged (~28 MB). The
+timestamp-heavy paths (logfmt/plain) plausibly benefit from jiff's
+strptime; some delta may also be machine variance between runs —
+either way there is **no regression** from the migration or from the
+new distribution bounds (bounded map inserts are off the per-record
+hot path except on cap overflow).
 
 ## End-to-end scripted benchmark (`scripts/benchmark.ps1`)
 
@@ -47,12 +58,12 @@ lines). Best of 3 runs each:
 
 | Operation | Best time | Throughput |
 |---|---|---|
-| `sift scan --jobs 1 --format json` | 4.905 s | 27.0 MB/s |
-| `sift scan --jobs 0 --format json` (parallel) | 2.909 s | 45.5 MB/s (1.69×) |
-| `sift query --level error --format jsonl` (mixed dir) | 3.179 s | 41.7 MB/s over input bytes |
-| Parallel scan peak working set (50 ms sampling) | **27.4 MB** | for 132.5 MiB input / 1M records |
+| `sift scan --jobs 1 --format json` | 3.560 s | 37.2 MB/s |
+| `sift scan --jobs 0 --format json` (parallel) | 1.864 s | 71.1 MB/s (1.91×) |
+| `sift query --level error --format jsonl` (mixed dir) | 3.075 s | 43.1 MB/s over input bytes |
+| Parallel scan peak working set (50 ms sampling) | **27.9 MB** | for 132.5 MiB input / 1M records |
 
-The 27.4 MB peak is the bounded-memory claim made concrete:
+The ~28 MB peak is the bounded-memory claim made concrete (hardening round re-measurement: peak essentially unchanged while throughput rose; see note below):
 cardinality caps (50k keys × 4 workers), 64 KiB buffers and 1 MiB
 record caps keep RSS essentially flat in input size. (Distinct
 trace-id sets hit their caps during this run; the scan reports
@@ -89,15 +100,15 @@ Dedicated clean dataset: 200 000 JSONL records, 1 file
 
 | Tool | Best time | Output |
 |---|---|---|
-| `jq -c 'select(.level=="error")'` | 3.508 s | all 39 916 matches, reserialized |
-| `sift query --level error --format jsonl` (default limit 10 000) | 0.868 s | first 10 000 matches retained (bounded), scan completes for counts |
-| `sift query --level error --format jsonl --limit 1000000` | 1.119 s | all 39 916 matches |
+| `jq -c 'select(.level=="error")'` | 3.382 s | all 39 916 matches, reserialized |
+| `sift query --level error --format jsonl` (default limit 10 000) | 0.783 s | first 10 000 matches retained (bounded), scan completes for counts |
+| `sift query --level error --format jsonl --limit 1000000` | 1.041 s (single run) | all 39 916 matches |
 
 Caveats, plainly: jq's task here is single-format parse→filter→emit
 with unbounded output; Sift additionally normalizes into its event
 model (aliases, timestamps, severity) — and with equal (unlimited)
 output it measured ≈ 3.1× faster on this box for this file. The
-bounded-retention variant (0.868 s) is *not* doing equal output work
+bounded-retention variant (0.783 s) is *not* doing equal output work
 and is listed only to show the retention effect. jq processes one
 file per invocation in this comparison because the generated
 mixed-format directory is outside jq's domain; multi-file formats
