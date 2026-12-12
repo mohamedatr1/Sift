@@ -32,15 +32,19 @@ cargo install cargo-fuzz
 cd fuzz && cargo fuzz run parse_record -- -max_total_time=60
 ```
 
-**Status: PARTIALLY VERIFIED.** The stable-toolchain fuzz-smoke suite
-(message-level mutations + truncation sweeps) runs in CI today;
-the libFuzzer targets are written and structurally dependent on the
-same total functions, but were **not executed** in this environment
-(no nightly). Coverage: parser boundaries, malformed JSON/logfmt,
-long records, unicode edges, truncated data, redaction patterns.
-Limitations: grammar-unaware byte mutation; the pipeline's
-file-level paths (gzip framing, multiline) are covered by integration
-tests rather than fuzz targets.
+**Status: VERIFIED (in CI).** The stable-toolchain fuzz-smoke suite
+(message-level mutations + truncation sweeps) runs in `cargo test`.
+The libFuzzer targets run in `.github/workflows/fuzz.yml`
+(Linux/nightly, 120 s per target per push): first CI run exposed a
+fat-LTO/sanitizer-coverage link failure (`__sancov_gen_*`), fixed by
+`lto = false` in `fuzz/Cargo.toml`; the rerun (run 48982435964) passed
+all three targets with no crashes. Local libFuzzer builds are
+platform-limited: ASan is unsupported on windows-gnu (verified error)
+and windows-msvc needs VS Build Tools (admin). Coverage: parser
+boundaries, malformed JSON/logfmt, long records, unicode edges,
+truncated data, redaction patterns. Limitations: grammar-unaware byte
+mutation; the pipeline's file-level paths (gzip framing, multiline)
+are covered by integration tests rather than fuzz targets.
 
 ## Regression policy
 
