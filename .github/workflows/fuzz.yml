@@ -1,0 +1,50 @@
+name: Fuzz
+
+# libFuzzer runs on Linux/nightly (address sanitizer is unavailable on
+# windows-gnu; see TESTING.md). Short bounded runs on every push keep
+# parser robustness continuously exercised; dispatch manually for
+# longer sessions by editing the -max_total_time values.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [parse_record, redact_text, parsing_and_filtering]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install nightly Rust
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+
+      - name: Seed corpus
+        run: |
+          mkdir -p fuzz/corpus/${{ matrix.target }}
+          printf '{"level":"error","message":"boom","service":"pay"}\n' > fuzz/corpus/${{ matrix.target }}/seed1
+          printf 'level=error msg="quoted" service=pay\n' > fuzz/corpus/${{ matrix.target }}/seed2
+          printf '2026-01-15T10:00:00Z ERROR [pay] failed password=x\n' > fuzz/corpus/${{ matrix.target }}/seed3
+
+      - name: Fuzz ${{ matrix.target }} (120s)
+        working-directory: fuzz
+        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=120 -timeout=10
+
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes-${{ matrix.target }}
+          path: fuzz/artifacts/
+          retention-days: 30

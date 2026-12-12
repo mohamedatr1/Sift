@@ -351,6 +351,12 @@ enum Command {
     Doctor,
     /// Print the Sift version (also `sift --version`).
     Version,
+    /// Generate shell completions to stdout (bash, zsh, fish, powershell, elvish).
+    Completions {
+        /// Target shell.
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
 }
 
 fn scan_opts(common: &CommonArgs, top_k: usize, window_secs: i64, threshold: u64) -> ScanOptions {
@@ -376,6 +382,11 @@ fn run(cli: Cli) -> Result<(), SiftError> {
     match cli.command {
         Command::Version => {
             println!("sift {}", env!("CARGO_PKG_VERSION"));
+        }
+        Command::Completions { shell } => {
+            use clap::CommandFactory;
+            let mut cmd = Cli::command();
+            clap_complete::generate(shell, &mut cmd, "sift", &mut std::io::stdout());
         }
         Command::Doctor => {
             let cores = std::thread::available_parallelism()

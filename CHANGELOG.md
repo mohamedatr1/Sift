@@ -2,6 +2,27 @@
 
 All notable changes are recorded here. Format: [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+
+- `sift completions <SHELL>` — shell completion generation
+  (bash/zsh/fish/powershell/elvish) via clap_complete.
+- `.github/workflows/fuzz.yml` — libFuzzer runs on Linux/nightly CI
+  (120 s per target on push/dispatch).
+- `scripts/verify-e2e.ps1` — 33-check real-data end-to-end battery
+  (2M-record mixed dataset, gzip, 500-file corpus, chaos inputs,
+  invariant assertions); see VERIFICATION_REPORT.md.
+- `CONTRIBUTING.md`, Dependabot config.
+
+### Verified
+
+- Cross-compilation checks pass for `x86_64-unknown-linux-gnu` and
+  `x86_64-pc-windows-msvc` (all targets).
+- Local libFuzzer execution is impossible on windows-gnu (ASan
+  unsupported — verified error) and MSVC linking needs admin rights
+  on the dev box; both are executed in CI instead.
+
 ## [0.1.0] — 2026-12-12
 
 Initial complete implementation.

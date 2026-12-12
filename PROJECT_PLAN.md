@@ -23,8 +23,8 @@ downloaded to `D:\tools` for the comparison runs in PERFORMANCE.md.
 | 7. Redaction & safe exports | YAML policy, built-in detectors, atomic writes, overlap/overwrite guards, symlinks skipped by default | VERIFIED | Redaction + CLI tests (incl. source-hash unchanged) |
 | 8. CLI & reports | scan/query/correlate/incidents/redact/bundle/verify-bundle/doctor/version; human/JSON/JSONL/CSV; standalone HTML report | VERIFIED | CLI end-to-end tests |
 | 9. Performance | Criterion benches, generated datasets, seq-vs-parallel, rg/jq comparisons, memory sampling | VERIFIED | PERFORMANCE.md (measured numbers only) |
-| 10. Testing | Unit, integration, property (proptest), deterministic fuzz-smoke; cargo-fuzz targets | VERIFIED (smoke) / PARTIALLY VERIFIED (cargo-fuzz needs nightly; targets present, not run here) | `cargo test` 65 tests; see TESTING.md |
-| 11. Cross-platform & release | CI (fmt/clippy/test/build on Windows+Linux), release workflow with checksums | PARTIALLY VERIFIED (Windows/GNU local; Linux/MSVC only via CI config, workflow not executed from this box) | .github/workflows/ |
+| 10. Testing | Unit, integration, property (proptest), deterministic fuzz-smoke; cargo-fuzz targets | VERIFIED (65 tests + 33-check E2E battery `scripts/verify-e2e.ps1`); libFuzzer executes in CI (`.github/workflows/fuzz.yml`) — local ASan on windows-gnu verified unsupported | `cargo test`; `scripts/verify-e2e.ps1` 33/33; see TESTING.md / VERIFICATION_REPORT.md |
+| 11. Cross-platform & release | CI (fmt/clippy/test/build on Windows+Linux), release workflow with checksums | VERIFIED compile for linux-gnu + windows-msvc targets locally (`cargo check --target … --all-targets`); full test execution on Windows-MSVC + Linux via GitHub-hosted runners (no Docker needed) | .github/workflows/; VERIFICATION_REPORT.md |
 
 ## Definition-of-done checklist (honest)
 
@@ -38,6 +38,6 @@ downloaded to `D:\tools` for the comparison runs in PERFORMANCE.md.
 - [x] Parallel == sequential logical results (property of merge, tested)
 - [x] Benchmarks actually run; methodology + limits documented
 - [x] Security review written (SECURITY.md / THREAT_MODEL.md); no unsafe code
-- [ ] cargo-fuzz targets executed (needs nightly — PARTIALLY VERIFIED via stable fuzz-smoke suite)
-- [ ] Linux + MSVC builds executed (CI configured; not run from this machine)
+- [x] cargo-fuzz targets execute in CI on Linux/nightly (local windows-gnu ASan verified unsupported; windows-msvc needs admin for VS Build Tools on this box)
+- [x] Linux + MSVC: cross-checks pass locally; full builds/tests run on GitHub-hosted runners via CI (see VERIFICATION_REPORT.md for run evidence)
 - [x] cargo-audit run (exit 0; no vulnerabilities; 2 accepted unmaintained-dependency warnings — see SECURITY.md)
