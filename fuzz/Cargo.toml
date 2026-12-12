@@ -36,6 +36,10 @@ test = false
 doc = false
 bench = false
 
+# NOTE: no LTO here. Fat/thin LTO merges and discards the per-module
+# sanitizer-coverage symbols (__sancov_gen_*) that cargo-fuzz's
+# sancov-module instrumentation generates, producing
+# "undefined symbol: __sancov_gen_*" link errors (observed in CI).
 [profile.release]
 debug = 0
-lto = true
+lto = false

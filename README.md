@@ -40,7 +40,13 @@ sift verify-bundle ./incident-report/
 
 sift doctor   # environment self-check
 sift version
+
+# Shell completions (bash/zsh/fish/powershell/elvish)
+sift completions bash > /usr/local/share/bash-completion/completions/sift
 ```
+
+Full verification evidence lives in [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md);
+`scripts/verify-e2e.ps1` reruns the 33-check real-data battery locally.
 
 Commands accept files, directories (walked recursively, sorted),
 multiple paths, gzip files (detected by magic bytes), and stdin via `-`.
@@ -108,6 +114,8 @@ The library exposes discovery, scanning (`scan_inputs`), querying
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Threats and mitigations |
 | [TESTING.md](TESTING.md) | Test strategy, fuzzing, status |
 | [CHANGELOG.md](CHANGELOG.md) | Changes per release |
+| [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md) | Full verification evidence (tests, fuzz, E2E, CI, benchmarks) |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution ground rules |
 | [DECISIONS/](DECISIONS/) | Architecture decision records |
 | [examples/](examples/) | Sample policy and generator |
 
