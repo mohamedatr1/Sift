@@ -36,7 +36,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std"] }
 
 [dev-dependencies]
-criterion = "0.5"
+criterion = "0.7"
 proptest = "1.5"
 tempfile = "3.10"
 
