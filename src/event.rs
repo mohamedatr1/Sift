@@ -82,12 +82,20 @@ pub fn parse_severity(raw: &str) -> Severity {
     // scales (10 debug, 20 info, 30 warn, 40 error, 50 critical).
     if let Ok(n) = t.parse::<i32>() {
         return match n {
-            0..=2 => Severity::Panic,
-            3 | 50 => Severity::Fatal,
-            4 | 40 => Severity::Error,
-            5 | 30 => Severity::Warn,
-            6 | 20 => Severity::Info,
-            7 | 10 => Severity::Debug,
+            // Syslog: 0 emerg, 1 alert, 2 crit, 3 err, 4 warn, 5 notice, 6 info, 7 debug.
+            0 | 1 => Severity::Panic,
+            2 => Severity::Fatal,
+            3 => Severity::Error,
+            4 => Severity::Warn,
+            5 => Severity::Info,
+            6 => Severity::Info,
+            7 => Severity::Debug,
+            // Python/logging-style tens scale.
+            50 => Severity::Fatal,
+            40 => Severity::Error,
+            30 => Severity::Warn,
+            20 => Severity::Info,
+            10 => Severity::Debug,
             i32::MIN..=9 => Severity::Trace,
             _ => Severity::Unknown,
         };

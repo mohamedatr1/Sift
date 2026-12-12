@@ -41,6 +41,11 @@ fn consume_timestamp(line: &str) -> (Option<chrono::DateTime<chrono::Utc>>, Stri
         // try progressively longer candidates
         for take in 1..=tokens.len().min(3) {
             let cand: String = tokens[..take].join(" ");
+            // A bare short integer (e.g. "15 errors") is not a timestamp
+            // prefix; epoch prefixes must carry >= 10 digits.
+            if cand.bytes().all(|b| b.is_ascii_digit()) && cand.len() < 10 {
+                continue;
+            }
             if let Some(dt) = parse_timestamp(&cand) {
                 // Stop early once a candidate spans the consumed prefix.
                 let consumed: usize =

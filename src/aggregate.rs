@@ -89,26 +89,31 @@ pub fn normalize_error_message(msg: &str) -> String {
     let mut i = 0;
     while i < chars.len() && out.len() < 240 {
         let c = chars[i];
-        if c.is_ascii_hexdigit() && (i + 1 < chars.len() && chars[i + 1].is_ascii_hexdigit()) {
-            // Long hex/alnum token (>=8) -> '#'.
+        if c.is_ascii_alphanumeric() && i + 1 < chars.len() && chars[i + 1].is_ascii_alphanumeric()
+        {
+            // Whole alphanumeric token: collapse pure-digit tokens of any
+            // length, and long (>=8) mixed digit+hex tokens (ids), to '#'.
+            // Ordinary words (no digits) are kept verbatim.
             let start = i;
             while i < chars.len() && chars[i].is_ascii_alphanumeric() {
                 i += 1;
             }
-            if i - start >= 8 {
+            let tok = &chars[start..i];
+            let all_digits = tok.iter().all(|c| c.is_ascii_digit());
+            let has_digit = tok.iter().any(|c| c.is_ascii_digit());
+            let all_hex = tok.iter().all(|c| c.is_ascii_hexdigit());
+            if all_digits || (tok.len() >= 8 && has_digit && all_hex) {
                 out.push('#');
             } else {
-                out.extend(&chars[start..i]);
+                out.extend(tok.iter());
             }
             prev_space = false;
             continue;
         }
         if c.is_ascii_digit() {
-            while i < chars.len() && chars[i].is_ascii_digit() {
-                i += 1;
-            }
             out.push('#');
             prev_space = false;
+            i += 1;
             continue;
         }
         if c.is_whitespace() {
@@ -322,13 +327,16 @@ impl Aggregator {
             let admit =
                 self.top_errors.contains_key(&norm) || self.top_errors.len() < self.max_cardinality;
             if admit {
-                let e = self.top_errors.entry(norm.clone()).or_insert_with(|| ErrorStat {
-                    message: norm.clone(),
-                    count: 0,
-                    first_seen: None,
-                    last_seen: None,
-                    services: Vec::new(),
-                });
+                let e = self
+                    .top_errors
+                    .entry(norm.clone())
+                    .or_insert_with(|| ErrorStat {
+                        message: norm.clone(),
+                        count: 0,
+                        first_seen: None,
+                        last_seen: None,
+                        services: Vec::new(),
+                    });
                 e.count += 1;
                 if let Some(ts) = ev.timestamp {
                     e.first_seen = Some(e.first_seen.map_or(ts, |m| m.min(ts)));
@@ -455,38 +463,37 @@ impl Aggregator {
     fn build_incidents(&self) -> Vec<IncidentWindow> {
         let mut out: Vec<IncidentWindow> = Vec::new();
         let mut run: Option<BucketRun> = None;
-        let flush = |run: &mut Option<BucketRun>,
-                     out: &mut Vec<IncidentWindow>,
-                     window_secs: i64| {
-            if let Some((start, last_bucket, errors, services, messages)) = run.take() {
-                let mut tops: Vec<ErrorStat> = messages
-                    .into_iter()
-                    .map(|(m, c)| ErrorStat {
-                        message: m,
-                        count: c,
-                        first_seen: None,
-                        last_seen: None,
-                        services: Vec::new(),
-                    })
-                    .collect();
-                tops.sort_by(|a, b| {
-                    b.count
-                        .cmp(&a.count)
-                        .then_with(|| a.message.cmp(&b.message))
-                });
-                tops.truncate(10);
-                let start_dt = DateTime::<Utc>::from_timestamp(start, 0).unwrap_or_default();
-                let end_dt =
-                    DateTime::<Utc>::from_timestamp(last_bucket + window_secs, 0).unwrap_or_default();
-                out.push(IncidentWindow {
-                    start: start_dt,
-                    end: end_dt,
-                    error_count: errors,
-                    services,
-                    top_errors: tops,
-                });
-            }
-        };
+        let flush =
+            |run: &mut Option<BucketRun>, out: &mut Vec<IncidentWindow>, window_secs: i64| {
+                if let Some((start, last_bucket, errors, services, messages)) = run.take() {
+                    let mut tops: Vec<ErrorStat> = messages
+                        .into_iter()
+                        .map(|(m, c)| ErrorStat {
+                            message: m,
+                            count: c,
+                            first_seen: None,
+                            last_seen: None,
+                            services: Vec::new(),
+                        })
+                        .collect();
+                    tops.sort_by(|a, b| {
+                        b.count
+                            .cmp(&a.count)
+                            .then_with(|| a.message.cmp(&b.message))
+                    });
+                    tops.truncate(10);
+                    let start_dt = DateTime::<Utc>::from_timestamp(start, 0).unwrap_or_default();
+                    let end_dt = DateTime::<Utc>::from_timestamp(last_bucket + window_secs, 0)
+                        .unwrap_or_default();
+                    out.push(IncidentWindow {
+                        start: start_dt,
+                        end: end_dt,
+                        error_count: errors,
+                        services,
+                        top_errors: tops,
+                    });
+                }
+            };
         for (bucket, b) in &self.buckets {
             if b.errors >= self.incident_threshold {
                 match &mut run {
@@ -584,7 +591,10 @@ mod tests {
             normalize_error_message("timeout after 3000 ms"),
             normalize_error_message("timeout after 42 ms")
         );
-        assert_eq!(normalize_error_message("id deadbeefcafe1234 failed"), "id # failed");
+        assert_eq!(
+            normalize_error_message("id deadbeefcafe1234 failed"),
+            "id # failed"
+        );
     }
 
     #[test]

@@ -28,16 +28,16 @@ pub fn parse_timestamp(raw: &str) -> Option<DateTime<Utc>> {
                 v.rem_euclid(1_000_000_000) as u32,
             )
         } else if digits >= 15 {
-            let ms = v.div_euclid(1_000);
+            // Microseconds (16 digits in the current era).
             (
-                ms.div_euclid(1_000),
-                (ms.rem_euclid(1_000) * 1_000_000) as u32,
+                v.div_euclid(1_000_000),
+                (v.rem_euclid(1_000_000) * 1_000) as u32,
             )
         } else if digits >= 12 {
-            let ms = v.div_euclid(1_000_000);
+            // Milliseconds (13 digits in the current era).
             (
-                ms.div_euclid(1_000),
-                (ms.rem_euclid(1_000) * 1_000_000) as u32,
+                v.div_euclid(1_000),
+                (v.rem_euclid(1_000) * 1_000_000) as u32,
             )
         } else {
             (v, 0)
@@ -74,10 +74,14 @@ pub fn parse_timestamp(raw: &str) -> Option<DateTime<Utc>> {
         }
     }
     // Syslog month-day-time; year from current UTC year (documented).
-    if let Ok(nd) = NaiveDateTime::parse_from_str(s, "%b %d %H:%M:%S") {
-        let year = Utc::now().format("%Y").to_string().parse::<i32>().ok()?;
-        let nd = nd.date().and_time(nd.time()).with_year(year)?;
-        return Some(Utc.from_utc_datetime(&nd));
+    // Chrono cannot build a NaiveDate without a year, so prepend it.
+    {
+        let year = Utc::now().year();
+        let normalized: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+        let cand = format!("{year} {normalized}");
+        if let Ok(nd) = NaiveDateTime::parse_from_str(&cand, "%Y %b %d %H:%M:%S") {
+            return Some(Utc.from_utc_datetime(&nd));
+        }
     }
     None
 }

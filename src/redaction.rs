@@ -246,7 +246,7 @@ impl Redactor {
         };
         if d.authorization_header {
             builtins.push(mk(
-                r#"(?i)(authorization)(\s*[:=]\s*)(?:bearer|basic|digest|token)?[ \t]*[^\s"',;\]}]+"#,
+                r#"(?i)(authorization)(\s*[:=]\s*)(?:bearer|basic|digest|token)?[ \t]*[^\s"',;}\]&]+"#,
                 format!("$1$2{esc}"),
             )?);
         }
@@ -258,7 +258,7 @@ impl Redactor {
         }
         if d.key_assignments {
             builtins.push(mk(
-                r#"(?i)\b(api[_-]?key|apikey|access[_-]?key|client[_-]?secret|secret|password|passwd|access[_-]?token|refresh[_-]?token|auth[_-]?token|session[_-]?token)(\s*[:=]\s*["']?)([^\s"',;}\]]+)"#,
+                r#"(?i)\b(api[_-]?key|apikey|access[_-]?key|client[_-]?secret|secret|password|passwd|access[_-]?token|refresh[_-]?token|auth[_-]?token|session[_-]?token)(\s*[:=]\s*["']?)([^\s"',;}\]&]+)"#,
                 format!("$1$2{esc}"),
             )?);
         }
