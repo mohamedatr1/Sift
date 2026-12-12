@@ -92,7 +92,7 @@ jobs:
           components: llvm-tools-preview
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
-      - name: Measure coverage (line gate: >= 75%)
+      - name: "Measure coverage (line gate: >= 75%)"
         run: |
           cargo llvm-cov --workspace --summary-only --fail-under-lines 75
           cargo llvm-cov --workspace --lcov --output-path coverage.lcov
