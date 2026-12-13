@@ -326,7 +326,10 @@ grace timeout `--shutdown-timeout-ms`, second-signal force, exit
 130, temp cleanup — library tests + Unix subprocess test green;
 Windows subprocess variant `#[ignore]`d for console-less harnesses,
 mechanics covered on Windows CI). Coverage-gap tests added
-(output/filter branches); suite now **102 passing + 1 ignored**.
+(output/filter branches); suite now **103 passing + 1 ignored**
+(after the v0.3.1 monotonic-grace test). v0.3.1 release verified:
+run 49110852570 success, both binary hashes recomputed locally and
+matched (`2249b505…` linux, `fa0696d1…` windows).
 Gate-failure behavior demonstrated (deny exits 4 on a broken config).
 Benchmarks reproduced (scripted 1M: seq 33.3 / par 60.8 MB/s, peak
 29.0 MB on i5-8350U). Clean-environment install test passed.

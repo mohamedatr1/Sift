@@ -300,7 +300,7 @@ prior greens treated as unproven and re-run).
   (csv shapes, human overflow/incident/diagnostics sections, HTML
   escaping incl. script injection) and filter.rs branches
   (exact-level, hosts, time bounds incl. timestamp-less events,
-  span/error-type) now unit-tested; suite grew 90 → 102 passing
+  span/error-type) now unit-tested; suite grew 90 → 103 passing
   (+1 Windows-ignored). 75% line gate retained (CI re-measures).
 - **Gate failure behavior (VERIFIED locally):** deny config
   excluding MIT exits 4 ("licenses FAILED"); workflows grep-clean
@@ -321,3 +321,13 @@ table broke every Linux job); fixed in `fb957ef`, whose CI
 MSRV, cross-target, coverage, and deny/audit jobs. Tag `v0.3.0` @
 `fb957ef` → Release run 49049922076; asset hashes verified after
 completion (recorded in VERIFICATION_REPORT.md).
+
+**v0.3.1 (monotonic-clock fix):** grace timing no longer uses the
+wall clock (`Instant` elapsed since handle creation; a lockfile
+refresh and a de-flaked grace test accompanied it — suite now
+103 passing + 1 ignored). CI 49109868073 + Fuzz 49109868090 green
+@ `2cf47ab`; tag
+`v0.3.1` → Release run 49110852570 **success**; both binaries
+re-downloaded, SHA-256 recomputed and matched
+(linux `2249b505…`, windows `fa0696d1…`); downloaded binary
+executes (`sift 0.3.1`).
