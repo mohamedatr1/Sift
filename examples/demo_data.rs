@@ -37,9 +37,8 @@ fn main() {
 
     // --- gateway.jsonl -------------------------------------------------
     {
-        let mut w = std::io::BufWriter::new(
-            std::fs::File::create(out.join("gateway.jsonl")).unwrap(),
-        );
+        let mut w =
+            std::io::BufWriter::new(std::fs::File::create(out.join("gateway.jsonl")).unwrap());
         let mut t = 0u64;
         for i in 0..300 {
             let trace = if i % 97 == 0 {
@@ -90,7 +89,11 @@ fn main() {
                 "{} [payments] ERROR payment gateway timeout after {} ms trace_id=demo-trace-{}",
                 ts(off),
                 3000 + (i % 5) * 500,
-                if i == 0 { "0001".to_string() } else { format!("{:04}", 100 + i) }
+                if i == 0 {
+                    "0001".to_string()
+                } else {
+                    format!("{:04}", 100 + i)
+                }
             )
             .unwrap();
         }
@@ -150,8 +153,8 @@ fn main() {
 
     // --- inventory.log.gz -------------------------------------------------
     {
-        use flate2::write::GzEncoder;
         use flate2::Compression;
+        use flate2::write::GzEncoder;
         let f = std::fs::File::create(out.join("inventory.log.gz")).unwrap();
         let mut gz = GzEncoder::new(f, Compression::fast());
         for i in 0..120 {
