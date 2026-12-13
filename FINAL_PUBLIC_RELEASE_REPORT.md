@@ -59,10 +59,12 @@ workflow with `cosign sign-blob`. Until then this item stays BLOCKED.
 
 - v0.3.1 assets (previous release): re-downloaded this round —
   hashes matched (recorded in FINAL_RELEASE_REPORT.md §14).
-- v0.3.2 assets: downloaded after the release run; SHA-256 recomputed
-  locally and matched to `SHA256SUMS-<target>.txt`; downloaded Windows
-  binary executed (`sift 0.3.2`, `doctor` OK); clean-directory install
-  test (isolated folder, stripped environment) passed for scan/bundle/verify.
+- v0.3.2 assets: Release run **49135591535 success**; all 6 assets
+  downloaded, SHA-256 recomputed locally and matched to
+  `SHA256SUMS-<target>.txt` — linux `b09fc22a…`, windows `8caf5574…`.
+  Downloaded Windows binary executed from an isolated clean
+  directory (`sift 0.3.2`) and correctly scanned the demo dataset
+  (668 records / 666 parsed / 2 malformed, matching the in-repo demo).
 
 ## 6. Portfolio demonstration
 
