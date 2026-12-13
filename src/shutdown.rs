@@ -21,14 +21,21 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 /// Cooperative cancellation state shared across pipeline stages.
-#[derive(Debug, Default)]
+///
+/// Timing uses a **monotonic** clock (`Instant` elapsed since
+/// creation), never the wall clock: NTP corrections or manual clock
+/// changes cannot shorten or stretch the grace period.
+#[derive(Debug)]
 pub struct Shutdown {
     requested: AtomicBool,
     forced: AtomicBool,
-    /// Epoch milliseconds of the first request (0 = never).
+    /// Monotonic base: handles are created once, elapsed() is cheap.
+    base: Instant,
+    /// Milliseconds since `base` when first requested (meaningful
+    /// only once `requested` is true).
     requested_at_ms: AtomicU64,
 }
 
@@ -38,6 +45,7 @@ impl Shutdown {
         Arc::new(Shutdown {
             requested: AtomicBool::new(false),
             forced: AtomicBool::new(false),
+            base: Instant::now(),
             requested_at_ms: AtomicU64::new(0),
         })
     }
@@ -48,11 +56,8 @@ impl Shutdown {
         if self.requested.swap(true, Ordering::SeqCst) {
             self.forced.store(true, Ordering::SeqCst);
         } else {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
-            self.requested_at_ms.store(now.max(1), Ordering::SeqCst);
+            self.requested_at_ms
+                .store(self.base.elapsed().as_millis() as u64, Ordering::SeqCst);
         }
     }
 
@@ -67,7 +72,8 @@ impl Shutdown {
     }
 
     /// True when cancellation should abort now: either forced, or the
-    /// grace timeout has elapsed since the first request.
+    /// grace timeout has elapsed (monotonic clock) since the first
+    /// request.
     pub fn expired(&self, grace: Duration) -> bool {
         if self.is_forced() {
             return true;
@@ -76,13 +82,7 @@ impl Shutdown {
             return false;
         }
         let start = self.requested_at_ms.load(Ordering::SeqCst);
-        if start == 0 {
-            return false;
-        }
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(start);
+        let now = self.base.elapsed().as_millis() as u64;
         now.saturating_sub(start) >= grace.as_millis() as u64
     }
 
@@ -123,6 +123,23 @@ pub fn global() -> Option<Arc<Shutdown>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grace_timing_is_monotonic_not_wall_clock() {
+        // The implementation measures elapsed time from an Instant
+        // captured at construction (see `base`), so wall-clock jumps
+        // cannot affect expiry. Observable contract: a generous grace
+        // never expires spuriously, a zero grace expires immediately
+        // after the request, and expiry is monotonic (once expired
+        // for a given duration, still expired later).
+        let s = Shutdown::new();
+        s.request();
+        assert!(!s.expired(Duration::from_secs(3600)));
+        assert!(s.expired(Duration::from_millis(0)));
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(s.expired(Duration::from_millis(1)));
+        assert!(!s.expired(Duration::from_secs(3600)));
+    }
 
     #[test]
     fn first_request_starts_grace_second_forces() {

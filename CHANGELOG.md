@@ -4,6 +4,15 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-12-13
+
+### Fixed
+
+- Graceful-shutdown grace timing now uses a **monotonic clock**
+  (`Instant` elapsed since handle creation) instead of the wall
+  clock, so NTP corrections or manual clock changes cannot shorten
+  or stretch the shutdown grace period.
+
 ## [0.3.0] — 2026-12-13
 
 Graceful shutdown release (see FINAL_RELEASE_REPORT.md §14).

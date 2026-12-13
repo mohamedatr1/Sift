@@ -1,6 +1,6 @@
 # Sift â€” complete project (docs + codebase)
 
-Generated: 2026-12-13 02:19:51 +01:00 by scripts/generate-all-project.ps1
+Generated: 2026-12-13 12:49:53 +01:00 by scripts/generate-all-project.ps1
 Files included: 68 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
 
 ## Contents
@@ -500,7 +500,8 @@ installs handlers once at startup. Pipeline stages check the flag at
 batch boundaries (every 1024 records, between files, before bundle
 publication): scheduling stops on the first request, in-flight files
 continue until the grace timeout (`--shutdown-timeout-ms`, default
-5000 ms), and a second signal forces immediate abort. Cancellation
+5000 ms, measured on a monotonic clock — wall-clock changes cannot
+affect it), and a second signal forces immediate abort. Cancellation
 returns `SiftError::Cancelled` (exit 130); because file outputs are
 temp-file + rename and stdout is emitted only on completion, a
 cancelled run publishes nothing and removes its temp files, leaving
@@ -2078,7 +2079,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 ```toml
 [package]
 name = "sift"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 rust-version = "1.85"
 description = "High-performance Rust log analysis and incident intelligence engine"
@@ -2146,6 +2147,15 @@ members = ["."]
 All notable changes are recorded here. Format: [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
+
+## [0.3.1] — 2026-12-13
+
+### Fixed
+
+- Graceful-shutdown grace timing now uses a **monotonic clock**
+  (`Instant` elapsed since handle creation) instead of the wall
+  clock, so NTP corrections or manual clock changes cannot shorten
+  or stretch the shutdown grace period.
 
 ## [0.3.0] — 2026-12-13
 
@@ -11825,14 +11835,21 @@ patterns:
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 /// Cooperative cancellation state shared across pipeline stages.
-#[derive(Debug, Default)]
+///
+/// Timing uses a **monotonic** clock (`Instant` elapsed since
+/// creation), never the wall clock: NTP corrections or manual clock
+/// changes cannot shorten or stretch the grace period.
+#[derive(Debug)]
 pub struct Shutdown {
     requested: AtomicBool,
     forced: AtomicBool,
-    /// Epoch milliseconds of the first request (0 = never).
+    /// Monotonic base: handles are created once, elapsed() is cheap.
+    base: Instant,
+    /// Milliseconds since `base` when first requested (meaningful
+    /// only once `requested` is true).
     requested_at_ms: AtomicU64,
 }
 
@@ -11842,6 +11859,7 @@ impl Shutdown {
         Arc::new(Shutdown {
             requested: AtomicBool::new(false),
             forced: AtomicBool::new(false),
+            base: Instant::now(),
             requested_at_ms: AtomicU64::new(0),
         })
     }
@@ -11852,11 +11870,8 @@ impl Shutdown {
         if self.requested.swap(true, Ordering::SeqCst) {
             self.forced.store(true, Ordering::SeqCst);
         } else {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
-            self.requested_at_ms.store(now.max(1), Ordering::SeqCst);
+            self.requested_at_ms
+                .store(self.base.elapsed().as_millis() as u64, Ordering::SeqCst);
         }
     }
 
@@ -11871,7 +11886,8 @@ impl Shutdown {
     }
 
     /// True when cancellation should abort now: either forced, or the
-    /// grace timeout has elapsed since the first request.
+    /// grace timeout has elapsed (monotonic clock) since the first
+    /// request.
     pub fn expired(&self, grace: Duration) -> bool {
         if self.is_forced() {
             return true;
@@ -11880,13 +11896,7 @@ impl Shutdown {
             return false;
         }
         let start = self.requested_at_ms.load(Ordering::SeqCst);
-        if start == 0 {
-            return false;
-        }
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(start);
+        let now = self.base.elapsed().as_millis() as u64;
         now.saturating_sub(start) >= grace.as_millis() as u64
     }
 
@@ -11927,6 +11937,23 @@ pub fn global() -> Option<Arc<Shutdown>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grace_timing_is_monotonic_not_wall_clock() {
+        // The implementation measures elapsed time from an Instant
+        // captured at construction (see `base`), so wall-clock jumps
+        // cannot affect expiry. Observable contract: a generous grace
+        // never expires spuriously, a zero grace expires immediately
+        // after the request, and expiry is monotonic (once expired
+        // for a given duration, still expired later).
+        let s = Shutdown::new();
+        s.request();
+        assert!(!s.expired(Duration::from_secs(3600)));
+        assert!(s.expired(Duration::from_millis(0)));
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(s.expired(Duration::from_millis(1)));
+        assert!(!s.expired(Duration::from_secs(3600)));
+    }
 
     #[test]
     fn first_request_starts_grace_second_forces() {

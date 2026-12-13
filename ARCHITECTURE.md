@@ -141,7 +141,8 @@ installs handlers once at startup. Pipeline stages check the flag at
 batch boundaries (every 1024 records, between files, before bundle
 publication): scheduling stops on the first request, in-flight files
 continue until the grace timeout (`--shutdown-timeout-ms`, default
-5000 ms), and a second signal forces immediate abort. Cancellation
+5000 ms, measured on a monotonic clock — wall-clock changes cannot
+affect it), and a second signal forces immediate abort. Cancellation
 returns `SiftError::Cancelled` (exit 130); because file outputs are
 temp-file + rename and stdout is emitted only on completion, a
 cancelled run publishes nothing and removes its temp files, leaving
