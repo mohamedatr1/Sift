@@ -1,6 +1,6 @@
 # Sift â€” complete project (docs + codebase)
 
-Generated: 2026-12-13 02:19:14 +01:00 by scripts/generate-all-project.ps1
+Generated: 2026-12-13 02:19:51 +01:00 by scripts/generate-all-project.ps1
 Files included: 68 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
 
 ## Contents
@@ -14074,5 +14074,24 @@ matched to their per-target checksum files (`f8c2c298…` linux,
 `b06ebae2…` windows); the downloaded Windows binary executes
 (`sift 0.2.1`). Remaining owner-only items: crates.io token
 publication and artifact signing keys.
+
+**Final closure round (v0.3.0, 2026-12-13):** graceful
+Ctrl-C/SIGINT/SIGTERM shutdown implemented (cooperative cancellation,
+grace timeout `--shutdown-timeout-ms`, second-signal force, exit
+130, temp cleanup — library tests + Unix subprocess test green;
+Windows subprocess variant `#[ignore]`d for console-less harnesses,
+mechanics covered on Windows CI). Coverage-gap tests added
+(output/filter branches); suite now **102 passing + 1 ignored**.
+Gate-failure behavior demonstrated (deny exits 4 on a broken config).
+Benchmarks reproduced (scripted 1M: seq 33.3 / par 60.8 MB/s, peak
+29.0 MB on i5-8350U). Clean-environment install test passed.
+A Cargo.toml section-ordering defect broke Linux CI once (dev-deps
+orphaned under cfg(windows)); fixed and re-verified green
+(CI 49049022248, Fuzz 49049022350 @ `fb957ef`). **Release v0.3.0**
+(run 49049922076, success): 6 assets; both binaries re-downloaded,
+SHA-256 recomputed and matched (`48342ca9…` linux, `4945c50b…`
+windows); downloaded binary executes (`sift 0.3.0`). Full detail:
+FINAL_RELEASE_REPORT.md §14 + FINAL_CLOSURE_AUDIT.md +
+REMAINING_RISKS.md.
 ````
 
