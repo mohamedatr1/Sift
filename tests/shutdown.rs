@@ -281,11 +281,14 @@ fn subprocess_sigint_exits_130_without_partial_stdout() {
 /// In non-interactive harnesses (CI services, agent shells without a
 /// console) GenerateConsoleCtrlEvent succeeds but no handler runs —
 /// verified empirically (even an isolated ctrlc program does not
-/// fire there), while the identical flag mechanics are covered by
+/// fire there, including with an AllocConsole attempt in the test),
+/// while the identical flag mechanics are covered by
 /// the library-level tests above (which run on Windows CI) and the
 /// Unix subprocess test exercises the full signal→exit-130 path.
 /// Run manually in an interactive console:
 ///   cargo test --test shutdown subprocess_ctrl_c -- --ignored --nocapture
+/// (or run a long `sift scan` in a terminal and press Ctrl-C:
+/// expect exit 130 and no partial stdout.)
 #[cfg(windows)]
 #[test]
 #[ignore = "requires an interactive Windows console; see test docs"]
@@ -296,6 +299,11 @@ fn subprocess_ctrl_c_exits_130_without_partial_stdout() {
     // targeted CTRL_C_EVENT reaches only the child, not this test
     // process. CREATE_NEW_PROCESS_GROUP = 0x0000_0200.
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    // Ensure this test process has a console so SIGINT-style events
+    // can be generated for the child group. Returns 0 if a console
+    // already exists (fine) or on failure in console-less harnesses.
+    // SAFETY: AllocConsole has no arguments and no memory effects.
+    let _ = unsafe { windows_sys::Win32::System::Console::AllocConsole() };
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("big.jsonl");
     write_big_jsonl(&file, 2_000_000);

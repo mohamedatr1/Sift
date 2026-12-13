@@ -1,7 +1,7 @@
 # Sift â€” complete project (docs + codebase)
 
-Generated: 2026-12-13 13:46:31 +01:00 by scripts/generate-all-project.ps1
-Files included: 68 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
+Generated: 2026-12-13 17:13:00 +01:00 by scripts/generate-all-project.ps1
+Files included: 89 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
 
 ## Contents
 - `.gitattributes`
@@ -21,13 +21,31 @@ Files included: 68 (caches/temp/build output excluded: .git/, target/, node_modu
 - `DECISIONS/0003-no-unsafe-no-db-no-async.md`
 - `DECISIONS/0004-bounded-cardinality.md`
 - `DECISIONS/0005-bounded-distributions-and-deps.md`
+- `demo-logs/auth.logfmt`
+- `demo-logs/gateway.jsonl`
+- `demo-logs/inventory.log.gz`
+- `demo-logs/payments.log`
+- `demo-out/incident/checksums.sha256`
+- `demo-out/incident/diagnostics.json`
+- `demo-out/incident/events.jsonl`
+- `demo-out/incident/incidents.json`
+- `demo-out/incident/manifest.json`
+- `demo-out/incident/redaction.json`
+- `demo-out/incident/report.html`
+- `demo-out/incident/summary.json`
+- `demo-out/sanitized/auth.logfmt`
+- `demo-out/sanitized/gateway.jsonl`
+- `demo-out/sanitized/inventory.log.gz`
+- `demo-out/sanitized/payments.log`
 - `deny.toml`
+- `examples/demo_data.rs`
 - `examples/generate.rs`
 - `examples/privacy.yaml`
 - `examples/sample/access.log`
 - `examples/sample/app.jsonl`
 - `FINAL_AUDIT.md`
 - `FINAL_CLOSURE_AUDIT.md`
+- `FINAL_PUBLIC_RELEASE_REPORT.md`
 - `FINAL_RELEASE_REPORT.md`
 - `FORMAT_SPEC.md`
 - `fuzz/Cargo.lock`
@@ -39,11 +57,14 @@ Files included: 68 (caches/temp/build output excluded: .git/, target/, node_modu
 - `fuzz/fuzz_targets/redact_text.rs`
 - `LICENSE`
 - `PERFORMANCE.md`
+- `PORTFOLIO_DEMO_GUIDE.md`
 - `PROJECT_PLAN.md`
 - `README.md`
 - `REMAINING_RISKS.md`
 - `scripts/benchmark.ps1`
 - `scripts/benchmark.sh`
+- `scripts/demo.ps1`
+- `scripts/demo.sh`
 - `scripts/generate-all-project.ps1`
 - `scripts/generate-all-project.sh`
 - `scripts/verify-e2e.ps1`
@@ -321,6 +342,11 @@ jobs:
       - name: Verify dependency policy before release
         run: cargo deny check advisories
 
+      # Mandatory: the exact release-profile code must pass the full
+      # test suite on this platform before anything is published.
+      - name: Test (release profile)
+        run: cargo test --release --locked
+
       - name: Build release binary
         run: cargo build --release --locked --target ${{ matrix.target }}
 
@@ -352,6 +378,8 @@ jobs:
 /fuzz/Cargo.lock
 *.sift-tmp-*
 .DS_Store
+/demo-logs/
+/demo-out/
 ```
 
 ## ARCHITECTURE.md
@@ -1716,7 +1744,7 @@ dependencies = [
 
 [[package]]
 name = "sift"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "clap",
  "clap_complete",
@@ -2079,7 +2107,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 ```toml
 [package]
 name = "sift"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 rust-version = "1.85"
 description = "High-performance Rust log analysis and incident intelligence engine"
@@ -2147,6 +2175,19 @@ members = ["."]
 All notable changes are recorded here. Format: [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
+
+## [0.3.2] — 2026-12-13
+
+Public-release polish (see FINAL_PUBLIC_RELEASE_REPORT.md). No
+functional code changes since 0.3.1.
+
+### Changed
+
+- Release workflow now runs the full test suite (release profile) as
+  a mandatory gate before publishing artifacts.
+- Docs/version consistency pass; portfolio demo
+  (`examples/demo_data.rs`, `scripts/demo.ps1`, `scripts/demo.sh`,
+  `PORTFOLIO_DEMO_GUIDE.md`).
 
 ## [0.3.1] — 2026-12-13
 
@@ -2515,6 +2556,1550 @@ now fail closed with a usage error — intentional hardening.
 Distribution JSON may contain `"__other__"` under overflow.
 ```
 
+## demo-logs/auth.logfmt
+
+```
+ts=2026-01-15T10:02:00Z level=error msg="token validation failed" service=auth host=idp-01 trace_id=demo-trace-0001
+ts=2026-01-15T10:02:03Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0003
+ts=2026-01-15T10:02:06Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0006
+ts=2026-01-15T10:02:09Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0009
+ts=2026-01-15T10:02:12Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0012
+ts=2026-01-15T10:02:15Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0015
+ts=2026-01-15T10:02:18Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0018
+ts=2026-01-15T10:02:21Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0021
+ts=2026-01-15T10:02:24Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0024
+ts=2026-01-15T10:02:27Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0027
+ts=2026-01-15T10:02:30Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0030
+ts=2026-01-15T10:02:33Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0033
+ts=2026-01-15T10:02:36Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0036
+ts=2026-01-15T10:02:39Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0039
+ts=2026-01-15T10:02:42Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0042
+ts=2026-01-15T10:02:45Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0045
+ts=2026-01-15T10:02:48Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0048
+ts=2026-01-15T10:02:51Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0051
+ts=2026-01-15T10:02:54Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0054
+ts=2026-01-15T10:02:57Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0057
+ts=2026-01-15T10:03:00Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0060
+ts=2026-01-15T10:03:03Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0063
+ts=2026-01-15T10:03:06Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0066
+ts=2026-01-15T10:03:09Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0069
+ts=2026-01-15T10:03:12Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0072
+ts=2026-01-15T10:03:15Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0075
+ts=2026-01-15T10:03:18Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0078
+ts=2026-01-15T10:03:21Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0081
+ts=2026-01-15T10:03:24Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0084
+ts=2026-01-15T10:03:27Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0087
+ts=2026-01-15T10:03:30Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0090
+ts=2026-01-15T10:03:33Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0093
+ts=2026-01-15T10:03:36Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0096
+ts=2026-01-15T10:03:39Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0099
+ts=2026-01-15T10:03:42Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0102
+ts=2026-01-15T10:03:45Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0105
+ts=2026-01-15T10:03:48Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0108
+ts=2026-01-15T10:03:51Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0111
+ts=2026-01-15T10:03:54Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0114
+ts=2026-01-15T10:03:57Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0117
+ts=2026-01-15T10:04:00Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0120
+ts=2026-01-15T10:04:03Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0123
+ts=2026-01-15T10:04:06Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0126
+ts=2026-01-15T10:04:09Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0129
+ts=2026-01-15T10:04:12Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0132
+ts=2026-01-15T10:04:15Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0135
+ts=2026-01-15T10:04:18Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0138
+ts=2026-01-15T10:04:21Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0141
+ts=2026-01-15T10:04:24Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0144
+ts=2026-01-15T10:04:27Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0147
+ts=2026-01-15T10:04:30Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0150
+ts=2026-01-15T10:04:33Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0153
+ts=2026-01-15T10:04:36Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0156
+ts=2026-01-15T10:04:39Z level=error msg="token validation failed" service=auth host=idp-01 trace_id=trace-0159
+ts=2026-01-15T10:04:42Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0162
+ts=2026-01-15T10:04:45Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0165
+ts=2026-01-15T10:04:48Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0168
+ts=2026-01-15T10:04:51Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0171
+ts=2026-01-15T10:04:54Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0174
+ts=2026-01-15T10:04:57Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0177
+ts=2026-01-15T10:05:00Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0180
+ts=2026-01-15T10:05:03Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0183
+ts=2026-01-15T10:05:06Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0186
+ts=2026-01-15T10:05:09Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0189
+ts=2026-01-15T10:05:12Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0192
+ts=2026-01-15T10:05:15Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0195
+ts=2026-01-15T10:05:18Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0198
+ts=2026-01-15T10:05:21Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0201
+ts=2026-01-15T10:05:24Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0204
+ts=2026-01-15T10:05:27Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0207
+ts=2026-01-15T10:05:30Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0210
+ts=2026-01-15T10:05:33Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0213
+ts=2026-01-15T10:05:36Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0216
+ts=2026-01-15T10:05:39Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0219
+ts=2026-01-15T10:05:42Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0222
+ts=2026-01-15T10:05:45Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0225
+ts=2026-01-15T10:05:48Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0228
+ts=2026-01-15T10:05:51Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0231
+ts=2026-01-15T10:05:54Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0234
+ts=2026-01-15T10:05:57Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0237
+ts=2026-01-15T10:06:00Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0240
+ts=2026-01-15T10:06:03Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0243
+ts=2026-01-15T10:06:06Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0246
+ts=2026-01-15T10:06:09Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0249
+ts=2026-01-15T10:06:12Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0252
+ts=2026-01-15T10:06:15Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0255
+ts=2026-01-15T10:06:18Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0258
+ts=2026-01-15T10:06:21Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0261
+ts=2026-01-15T10:06:24Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0264
+ts=2026-01-15T10:06:27Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0267
+ts=2026-01-15T10:06:30Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0270
+ts=2026-01-15T10:06:33Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0273
+ts=2026-01-15T10:06:36Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0276
+ts=2026-01-15T10:06:39Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0279
+ts=2026-01-15T10:06:42Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0282
+ts=2026-01-15T10:06:45Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0285
+ts=2026-01-15T10:06:48Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0288
+ts=2026-01-15T10:06:51Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0291
+ts=2026-01-15T10:06:54Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0294
+ts=2026-01-15T10:06:57Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0297
+ts=2026-01-15T10:07:00Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0000
+ts=2026-01-15T10:07:03Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0003
+ts=2026-01-15T10:07:06Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0006
+ts=2026-01-15T10:07:09Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0009
+ts=2026-01-15T10:07:12Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0012
+ts=2026-01-15T10:07:15Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0015
+ts=2026-01-15T10:07:18Z level=error msg="token validation failed" service=auth host=idp-01 trace_id=trace-0018
+ts=2026-01-15T10:07:21Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0021
+ts=2026-01-15T10:07:24Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0024
+ts=2026-01-15T10:07:27Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0027
+ts=2026-01-15T10:07:30Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0030
+ts=2026-01-15T10:07:33Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0033
+ts=2026-01-15T10:07:36Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0036
+ts=2026-01-15T10:07:39Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0039
+ts=2026-01-15T10:07:42Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0042
+ts=2026-01-15T10:07:45Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0045
+ts=2026-01-15T10:07:48Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0048
+ts=2026-01-15T10:07:51Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0051
+ts=2026-01-15T10:07:54Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0054
+ts=2026-01-15T10:07:57Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0057
+ts=2026-01-15T10:08:00Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0060
+ts=2026-01-15T10:08:03Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0063
+ts=2026-01-15T10:08:06Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0066
+ts=2026-01-15T10:08:09Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0069
+ts=2026-01-15T10:08:12Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0072
+ts=2026-01-15T10:08:15Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0075
+ts=2026-01-15T10:08:18Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0078
+ts=2026-01-15T10:08:21Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0081
+ts=2026-01-15T10:08:24Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0084
+ts=2026-01-15T10:08:27Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0087
+ts=2026-01-15T10:08:30Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0090
+ts=2026-01-15T10:08:33Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0093
+ts=2026-01-15T10:08:36Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0096
+ts=2026-01-15T10:08:39Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0099
+ts=2026-01-15T10:08:42Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0102
+ts=2026-01-15T10:08:45Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0105
+ts=2026-01-15T10:08:48Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0108
+ts=2026-01-15T10:08:51Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0111
+ts=2026-01-15T10:08:54Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0114
+ts=2026-01-15T10:08:57Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0117
+ts=2026-01-15T10:09:00Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0120
+ts=2026-01-15T10:09:03Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0123
+ts=2026-01-15T10:09:06Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0126
+ts=2026-01-15T10:09:09Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0129
+ts=2026-01-15T10:09:12Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0132
+ts=2026-01-15T10:09:15Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0135
+ts=2026-01-15T10:09:18Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0138
+ts=2026-01-15T10:09:21Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0141
+ts=2026-01-15T10:09:24Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0144
+ts=2026-01-15T10:09:27Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0147
+ts=2026-01-15T10:09:30Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0150
+ts=2026-01-15T10:09:33Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0153
+ts=2026-01-15T10:09:36Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0156
+ts=2026-01-15T10:09:39Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0159
+ts=2026-01-15T10:09:42Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0162
+ts=2026-01-15T10:09:45Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0165
+ts=2026-01-15T10:09:48Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0168
+ts=2026-01-15T10:09:51Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0171
+ts=2026-01-15T10:09:54Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0174
+ts=2026-01-15T10:09:57Z level=error msg="token validation failed" service=auth host=idp-01 trace_id=trace-0177
+ts=2026-01-15T10:10:00Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0180
+ts=2026-01-15T10:10:03Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0183
+ts=2026-01-15T10:10:06Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0186
+ts=2026-01-15T10:10:09Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0189
+ts=2026-01-15T10:10:12Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0192
+ts=2026-01-15T10:10:15Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0195
+ts=2026-01-15T10:10:18Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0198
+ts=2026-01-15T10:10:21Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0201
+ts=2026-01-15T10:10:24Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0204
+ts=2026-01-15T10:10:27Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0207
+ts=2026-01-15T10:10:30Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0210
+ts=2026-01-15T10:10:33Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0213
+ts=2026-01-15T10:10:36Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0216
+ts=2026-01-15T10:10:39Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0219
+ts=2026-01-15T10:10:42Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0222
+ts=2026-01-15T10:10:45Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0225
+ts=2026-01-15T10:10:48Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0228
+ts=2026-01-15T10:10:51Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0231
+ts=2026-01-15T10:10:54Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0234
+ts=2026-01-15T10:10:57Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0237
+ts=2026-01-15T10:11:00Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0240
+ts=2026-01-15T10:11:03Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0243
+ts=2026-01-15T10:11:06Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0246
+ts=2026-01-15T10:11:09Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0249
+ts=2026-01-15T10:11:12Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0252
+ts=2026-01-15T10:11:15Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0255
+ts=2026-01-15T10:11:18Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0258
+ts=2026-01-15T10:11:21Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0261
+ts=2026-01-15T10:11:24Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0264
+ts=2026-01-15T10:11:27Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0267
+ts=2026-01-15T10:11:30Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0270
+ts=2026-01-15T10:11:33Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0273
+ts=2026-01-15T10:11:36Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0276
+ts=2026-01-15T10:11:39Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0279
+ts=2026-01-15T10:11:42Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0282
+ts=2026-01-15T10:11:45Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0285
+ts=2026-01-15T10:11:48Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0288
+ts=2026-01-15T10:11:51Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0291
+ts=2026-01-15T10:11:54Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0294
+ts=2026-01-15T10:11:57Z level=info msg="user session ok" service=auth host=idp-01 trace_id=trace-0297
+ts=2026-01-15T10:05:00Z level=info msg="oauth callback" service=auth api_key=demo-secret-key-12345
+ts=2026-01-15T10:06:00Z level=info msg="Authorization: Bearer demo-token-abcdef123456" service=auth
+{malformed logfmt line
+```
+
+## demo-logs/gateway.jsonl
+
+```
+{"timestamp":"2026-01-15T10:00:00Z","level":"info","message":"POST /checkout accepted","service":"gateway","host":"edge-01","trace_id":"demo-trace-0001","request_id":"req-0000"}
+{"timestamp":"2026-01-15T10:00:02Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0001","request_id":"req-0001"}
+{"timestamp":"2026-01-15T10:00:04Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0002","request_id":"req-0002"}
+{"timestamp":"2026-01-15T10:00:06Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0003","request_id":"req-0003"}
+{"timestamp":"2026-01-15T10:00:08Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0004","request_id":"req-0004"}
+{"timestamp":"2026-01-15T10:00:10Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0005","request_id":"req-0005"}
+{"timestamp":"2026-01-15T10:00:12Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0006","request_id":"req-0006"}
+{"timestamp":"2026-01-15T10:00:14Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0007","request_id":"req-0007"}
+{"timestamp":"2026-01-15T10:00:16Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0008","request_id":"req-0008"}
+{"timestamp":"2026-01-15T10:00:18Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0009","request_id":"req-0009"}
+{"timestamp":"2026-01-15T10:00:20Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0010","request_id":"req-0010"}
+{"timestamp":"2026-01-15T10:00:22Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0011","request_id":"req-0011"}
+{"timestamp":"2026-01-15T10:00:24Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0012","request_id":"req-0012"}
+{"timestamp":"2026-01-15T10:00:26Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0013","request_id":"req-0013"}
+{"timestamp":"2026-01-15T10:00:28Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0014","request_id":"req-0014"}
+{"timestamp":"2026-01-15T10:00:30Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0015","request_id":"req-0015"}
+{"timestamp":"2026-01-15T10:00:32Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0016","request_id":"req-0016"}
+{"timestamp":"2026-01-15T10:00:34Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0017","request_id":"req-0017"}
+{"timestamp":"2026-01-15T10:00:36Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0018","request_id":"req-0018"}
+{"timestamp":"2026-01-15T10:00:38Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0019","request_id":"req-0019"}
+{"timestamp":"2026-01-15T10:00:40Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0020","request_id":"req-0020"}
+{"timestamp":"2026-01-15T10:00:42Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0021","request_id":"req-0021"}
+{"timestamp":"2026-01-15T10:00:44Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0022","request_id":"req-0022"}
+{"timestamp":"2026-01-15T10:00:46Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0023","request_id":"req-0023"}
+{"timestamp":"2026-01-15T10:00:48Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0024","request_id":"req-0024"}
+{"timestamp":"2026-01-15T10:00:50Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0025","request_id":"req-0025"}
+{"timestamp":"2026-01-15T10:00:52Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0026","request_id":"req-0026"}
+{"timestamp":"2026-01-15T10:00:54Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0027","request_id":"req-0027"}
+{"timestamp":"2026-01-15T10:00:56Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0028","request_id":"req-0028"}
+{"timestamp":"2026-01-15T10:00:58Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0029","request_id":"req-0029"}
+{"timestamp":"2026-01-15T10:01:00Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0030","request_id":"req-0030"}
+{"timestamp":"2026-01-15T10:01:02Z","level":"warn","message":"upstream latency high","service":"gateway","host":"edge-01","trace_id":"trace-0031","request_id":"req-0031"}
+{"timestamp":"2026-01-15T10:01:04Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0032","request_id":"req-0032"}
+{"timestamp":"2026-01-15T10:01:06Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0033","request_id":"req-0033"}
+{"timestamp":"2026-01-15T10:01:08Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0034","request_id":"req-0034"}
+{"timestamp":"2026-01-15T10:01:10Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0035","request_id":"req-0035"}
+{"timestamp":"2026-01-15T10:01:12Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0036","request_id":"req-0036"}
+{"timestamp":"2026-01-15T10:01:14Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0037","request_id":"req-0037"}
+{"timestamp":"2026-01-15T10:01:16Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0038","request_id":"req-0038"}
+{"timestamp":"2026-01-15T10:01:18Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0039","request_id":"req-0039"}
+{"timestamp":"2026-01-15T10:01:20Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0040","request_id":"req-0040"}
+{"timestamp":"2026-01-15T10:01:22Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0041","request_id":"req-0041"}
+{"timestamp":"2026-01-15T10:01:24Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0042","request_id":"req-0042"}
+{"timestamp":"2026-01-15T10:01:26Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0043","request_id":"req-0043"}
+{"timestamp":"2026-01-15T10:01:28Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0044","request_id":"req-0044"}
+{"timestamp":"2026-01-15T10:01:30Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0045","request_id":"req-0045"}
+{"timestamp":"2026-01-15T10:01:32Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0046","request_id":"req-0046"}
+{"timestamp":"2026-01-15T10:01:34Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0047","request_id":"req-0047"}
+{"timestamp":"2026-01-15T10:01:36Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0048","request_id":"req-0048"}
+{"timestamp":"2026-01-15T10:01:38Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0049","request_id":"req-0049"}
+{"timestamp":"2026-01-15T10:01:40Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0050","request_id":"req-0050"}
+{"timestamp":"2026-01-15T10:01:42Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0051","request_id":"req-0051"}
+{"timestamp":"2026-01-15T10:01:44Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0052","request_id":"req-0052"}
+{"timestamp":"2026-01-15T10:01:46Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0053","request_id":"req-0053"}
+{"timestamp":"2026-01-15T10:01:48Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0054","request_id":"req-0054"}
+{"timestamp":"2026-01-15T10:01:50Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0055","request_id":"req-0055"}
+{"timestamp":"2026-01-15T10:01:52Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0056","request_id":"req-0056"}
+{"timestamp":"2026-01-15T10:01:54Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0057","request_id":"req-0057"}
+{"timestamp":"2026-01-15T10:01:56Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0058","request_id":"req-0058"}
+{"timestamp":"2026-01-15T10:01:58Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0059","request_id":"req-0059"}
+{"timestamp":"2026-01-15T10:02:00Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0060","request_id":"req-0060"}
+{"timestamp":"2026-01-15T10:02:02Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0061","request_id":"req-0061"}
+{"timestamp":"2026-01-15T10:02:04Z","level":"warn","message":"upstream latency high","service":"gateway","host":"edge-01","trace_id":"trace-0062","request_id":"req-0062"}
+{"timestamp":"2026-01-15T10:02:06Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0063","request_id":"req-0063"}
+{"timestamp":"2026-01-15T10:02:08Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0064","request_id":"req-0064"}
+{"timestamp":"2026-01-15T10:02:10Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0065","request_id":"req-0065"}
+{"timestamp":"2026-01-15T10:02:12Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0066","request_id":"req-0066"}
+{"timestamp":"2026-01-15T10:02:14Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0067","request_id":"req-0067"}
+{"timestamp":"2026-01-15T10:02:16Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0068","request_id":"req-0068"}
+{"timestamp":"2026-01-15T10:02:18Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0069","request_id":"req-0069"}
+{"timestamp":"2026-01-15T10:02:20Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0070","request_id":"req-0070"}
+{"timestamp":"2026-01-15T10:02:22Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0071","request_id":"req-0071"}
+{"timestamp":"2026-01-15T10:02:24Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0072","request_id":"req-0072"}
+{"timestamp":"2026-01-15T10:02:26Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0073","request_id":"req-0073"}
+{"timestamp":"2026-01-15T10:02:28Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0074","request_id":"req-0074"}
+{"timestamp":"2026-01-15T10:02:30Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0075","request_id":"req-0075"}
+{"timestamp":"2026-01-15T10:02:32Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0076","request_id":"req-0076"}
+{"timestamp":"2026-01-15T10:02:34Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0077","request_id":"req-0077"}
+{"timestamp":"2026-01-15T10:02:36Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0078","request_id":"req-0078"}
+{"timestamp":"2026-01-15T10:02:38Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0079","request_id":"req-0079"}
+{"timestamp":"2026-01-15T10:02:40Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0080","request_id":"req-0080"}
+{"timestamp":"2026-01-15T10:02:42Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0081","request_id":"req-0081"}
+{"timestamp":"2026-01-15T10:02:44Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0082","request_id":"req-0082"}
+{"timestamp":"2026-01-15T10:02:46Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0083","request_id":"req-0083"}
+{"timestamp":"2026-01-15T10:02:48Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0084","request_id":"req-0084"}
+{"timestamp":"2026-01-15T10:02:50Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0085","request_id":"req-0085"}
+{"timestamp":"2026-01-15T10:02:52Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0086","request_id":"req-0086"}
+{"timestamp":"2026-01-15T10:02:54Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0087","request_id":"req-0087"}
+{"timestamp":"2026-01-15T10:02:56Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0088","request_id":"req-0088"}
+{"timestamp":"2026-01-15T10:02:58Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0089","request_id":"req-0089"}
+{"timestamp":"2026-01-15T10:03:00Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0090","request_id":"req-0090"}
+{"timestamp":"2026-01-15T10:03:02Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0091","request_id":"req-0091"}
+{"timestamp":"2026-01-15T10:03:04Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0092","request_id":"req-0092"}
+{"timestamp":"2026-01-15T10:03:06Z","level":"warn","message":"upstream latency high","service":"gateway","host":"edge-01","trace_id":"trace-0093","request_id":"req-0093"}
+{"timestamp":"2026-01-15T10:03:08Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0094","request_id":"req-0094"}
+{"timestamp":"2026-01-15T10:03:10Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0095","request_id":"req-0095"}
+{"timestamp":"2026-01-15T10:03:12Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0096","request_id":"req-0096"}
+{"timestamp":"2026-01-15T10:03:14Z","level":"info","message":"POST /checkout accepted","service":"gateway","host":"edge-01","trace_id":"demo-trace-0001","request_id":"req-0097"}
+{"timestamp":"2026-01-15T10:03:16Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0098","request_id":"req-0098"}
+{"timestamp":"2026-01-15T10:03:18Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0099","request_id":"req-0099"}
+{"timestamp":"2026-01-15T10:03:20Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0100","request_id":"req-0100"}
+{"timestamp":"2026-01-15T10:03:22Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0101","request_id":"req-0101"}
+{"timestamp":"2026-01-15T10:03:24Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0102","request_id":"req-0102"}
+{"timestamp":"2026-01-15T10:03:26Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0103","request_id":"req-0103"}
+{"timestamp":"2026-01-15T10:03:28Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0104","request_id":"req-0104"}
+{"timestamp":"2026-01-15T10:03:30Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0105","request_id":"req-0105"}
+{"timestamp":"2026-01-15T10:03:32Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0106","request_id":"req-0106"}
+{"timestamp":"2026-01-15T10:03:34Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0107","request_id":"req-0107"}
+{"timestamp":"2026-01-15T10:03:36Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0108","request_id":"req-0108"}
+{"timestamp":"2026-01-15T10:03:38Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0109","request_id":"req-0109"}
+{"timestamp":"2026-01-15T10:03:40Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0110","request_id":"req-0110"}
+{"timestamp":"2026-01-15T10:03:42Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0111","request_id":"req-0111"}
+{"timestamp":"2026-01-15T10:03:44Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0112","request_id":"req-0112"}
+{"timestamp":"2026-01-15T10:03:46Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0113","request_id":"req-0113"}
+{"timestamp":"2026-01-15T10:03:48Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0114","request_id":"req-0114"}
+{"timestamp":"2026-01-15T10:03:50Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0115","request_id":"req-0115"}
+{"timestamp":"2026-01-15T10:03:52Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0116","request_id":"req-0116"}
+{"timestamp":"2026-01-15T10:03:54Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0117","request_id":"req-0117"}
+{"timestamp":"2026-01-15T10:03:56Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0118","request_id":"req-0118"}
+{"timestamp":"2026-01-15T10:03:58Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0119","request_id":"req-0119"}
+{"timestamp":"2026-01-15T10:04:00Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0120","request_id":"req-0120"}
+{"timestamp":"2026-01-15T10:04:02Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0121","request_id":"req-0121"}
+{"timestamp":"2026-01-15T10:04:04Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0122","request_id":"req-0122"}
+{"timestamp":"2026-01-15T10:04:06Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0123","request_id":"req-0123"}
+{"timestamp":"2026-01-15T10:04:08Z","level":"warn","message":"upstream latency high","service":"gateway","host":"edge-01","trace_id":"trace-0124","request_id":"req-0124"}
+{"timestamp":"2026-01-15T10:04:10Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0125","request_id":"req-0125"}
+{"timestamp":"2026-01-15T10:04:12Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0126","request_id":"req-0126"}
+{"timestamp":"2026-01-15T10:04:14Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0127","request_id":"req-0127"}
+{"timestamp":"2026-01-15T10:04:16Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0128","request_id":"req-0128"}
+{"timestamp":"2026-01-15T10:04:18Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0129","request_id":"req-0129"}
+{"timestamp":"2026-01-15T10:04:20Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0130","request_id":"req-0130"}
+{"timestamp":"2026-01-15T10:04:22Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0131","request_id":"req-0131"}
+{"timestamp":"2026-01-15T10:04:24Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0132","request_id":"req-0132"}
+{"timestamp":"2026-01-15T10:04:26Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0133","request_id":"req-0133"}
+{"timestamp":"2026-01-15T10:04:28Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0134","request_id":"req-0134"}
+{"timestamp":"2026-01-15T10:04:30Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0135","request_id":"req-0135"}
+{"timestamp":"2026-01-15T10:04:32Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0136","request_id":"req-0136"}
+{"timestamp":"2026-01-15T10:04:34Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0137","request_id":"req-0137"}
+{"timestamp":"2026-01-15T10:04:36Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0138","request_id":"req-0138"}
+{"timestamp":"2026-01-15T10:04:38Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0139","request_id":"req-0139"}
+{"timestamp":"2026-01-15T10:04:40Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0140","request_id":"req-0140"}
+{"timestamp":"2026-01-15T10:04:42Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0141","request_id":"req-0141"}
+{"timestamp":"2026-01-15T10:04:44Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0142","request_id":"req-0142"}
+{"timestamp":"2026-01-15T10:04:46Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0143","request_id":"req-0143"}
+{"timestamp":"2026-01-15T10:04:48Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0144","request_id":"req-0144"}
+{"timestamp":"2026-01-15T10:04:50Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0145","request_id":"req-0145"}
+{"timestamp":"2026-01-15T10:04:52Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0146","request_id":"req-0146"}
+{"timestamp":"2026-01-15T10:04:54Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0147","request_id":"req-0147"}
+{"timestamp":"2026-01-15T10:04:56Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0148","request_id":"req-0148"}
+{"timestamp":"2026-01-15T10:04:58Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0149","request_id":"req-0149"}
+{"timestamp":"2026-01-15T10:05:00Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0150","request_id":"req-0150"}
+{broken json line
+{"timestamp":"2026-01-15T10:05:02Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0151","request_id":"req-0151"}
+{"timestamp":"2026-01-15T10:05:04Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0152","request_id":"req-0152"}
+{"timestamp":"2026-01-15T10:05:06Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0153","request_id":"req-0153"}
+{"timestamp":"2026-01-15T10:05:08Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0154","request_id":"req-0154"}
+{"timestamp":"2026-01-15T10:05:10Z","level":"warn","message":"upstream latency high","service":"gateway","host":"edge-01","trace_id":"trace-0155","request_id":"req-0155"}
+{"timestamp":"2026-01-15T10:05:12Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0156","request_id":"req-0156"}
+{"timestamp":"2026-01-15T10:05:14Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0157","request_id":"req-0157"}
+{"timestamp":"2026-01-15T10:05:16Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0158","request_id":"req-0158"}
+{"timestamp":"2026-01-15T10:05:18Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0159","request_id":"req-0159"}
+{"timestamp":"2026-01-15T10:05:20Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0160","request_id":"req-0160"}
+{"timestamp":"2026-01-15T10:05:22Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0161","request_id":"req-0161"}
+{"timestamp":"2026-01-15T10:05:24Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0162","request_id":"req-0162"}
+{"timestamp":"2026-01-15T10:05:26Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0163","request_id":"req-0163"}
+{"timestamp":"2026-01-15T10:05:28Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0164","request_id":"req-0164"}
+{"timestamp":"2026-01-15T10:05:30Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0165","request_id":"req-0165"}
+{"timestamp":"2026-01-15T10:05:32Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0166","request_id":"req-0166"}
+{"timestamp":"2026-01-15T10:05:34Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0167","request_id":"req-0167"}
+{"timestamp":"2026-01-15T10:05:36Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0168","request_id":"req-0168"}
+{"timestamp":"2026-01-15T10:05:38Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0169","request_id":"req-0169"}
+{"timestamp":"2026-01-15T10:05:40Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0170","request_id":"req-0170"}
+{"timestamp":"2026-01-15T10:05:42Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0171","request_id":"req-0171"}
+{"timestamp":"2026-01-15T10:05:44Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0172","request_id":"req-0172"}
+{"timestamp":"2026-01-15T10:05:46Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0173","request_id":"req-0173"}
+{"timestamp":"2026-01-15T10:05:48Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0174","request_id":"req-0174"}
+{"timestamp":"2026-01-15T10:05:50Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0175","request_id":"req-0175"}
+{"timestamp":"2026-01-15T10:05:52Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0176","request_id":"req-0176"}
+{"timestamp":"2026-01-15T10:05:54Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0177","request_id":"req-0177"}
+{"timestamp":"2026-01-15T10:05:56Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0178","request_id":"req-0178"}
+{"timestamp":"2026-01-15T10:05:58Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0179","request_id":"req-0179"}
+{"timestamp":"2026-01-15T10:06:00Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0180","request_id":"req-0180"}
+{"timestamp":"2026-01-15T10:06:02Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0181","request_id":"req-0181"}
+{"timestamp":"2026-01-15T10:06:04Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0182","request_id":"req-0182"}
+{"timestamp":"2026-01-15T10:06:06Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0183","request_id":"req-0183"}
+{"timestamp":"2026-01-15T10:06:08Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0184","request_id":"req-0184"}
+{"timestamp":"2026-01-15T10:06:10Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0185","request_id":"req-0185"}
+{"timestamp":"2026-01-15T10:06:12Z","level":"warn","message":"upstream latency high","service":"gateway","host":"edge-01","trace_id":"trace-0186","request_id":"req-0186"}
+{"timestamp":"2026-01-15T10:06:14Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0187","request_id":"req-0187"}
+{"timestamp":"2026-01-15T10:06:16Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0188","request_id":"req-0188"}
+{"timestamp":"2026-01-15T10:06:18Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0189","request_id":"req-0189"}
+{"timestamp":"2026-01-15T10:06:20Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0190","request_id":"req-0190"}
+{"timestamp":"2026-01-15T10:06:22Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0191","request_id":"req-0191"}
+{"timestamp":"2026-01-15T10:06:24Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0192","request_id":"req-0192"}
+{"timestamp":"2026-01-15T10:06:26Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0193","request_id":"req-0193"}
+{"timestamp":"2026-01-15T10:06:28Z","level":"info","message":"POST /checkout accepted","service":"gateway","host":"edge-01","trace_id":"demo-trace-0001","request_id":"req-0194"}
+{"timestamp":"2026-01-15T10:06:30Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0195","request_id":"req-0195"}
+{"timestamp":"2026-01-15T10:06:32Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0196","request_id":"req-0196"}
+{"timestamp":"2026-01-15T10:06:34Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0197","request_id":"req-0197"}
+{"timestamp":"2026-01-15T10:06:36Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0198","request_id":"req-0198"}
+{"timestamp":"2026-01-15T10:06:38Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0199","request_id":"req-0199"}
+{"timestamp":"2026-01-15T10:06:40Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0200","request_id":"req-0200"}
+{"timestamp":"2026-01-15T10:06:42Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0201","request_id":"req-0201"}
+{"timestamp":"2026-01-15T10:06:44Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0202","request_id":"req-0202"}
+{"timestamp":"2026-01-15T10:06:46Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0203","request_id":"req-0203"}
+{"timestamp":"2026-01-15T10:06:48Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0204","request_id":"req-0204"}
+{"timestamp":"2026-01-15T10:06:50Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0205","request_id":"req-0205"}
+{"timestamp":"2026-01-15T10:06:52Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0206","request_id":"req-0206"}
+{"timestamp":"2026-01-15T10:06:54Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0207","request_id":"req-0207"}
+{"timestamp":"2026-01-15T10:06:56Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0208","request_id":"req-0208"}
+{"timestamp":"2026-01-15T10:06:58Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0209","request_id":"req-0209"}
+{"timestamp":"2026-01-15T10:07:00Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0210","request_id":"req-0210"}
+{"timestamp":"2026-01-15T10:07:02Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0211","request_id":"req-0211"}
+{"timestamp":"2026-01-15T10:07:04Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0212","request_id":"req-0212"}
+{"timestamp":"2026-01-15T10:07:06Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0213","request_id":"req-0213"}
+{"timestamp":"2026-01-15T10:07:08Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0214","request_id":"req-0214"}
+{"timestamp":"2026-01-15T10:07:10Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0215","request_id":"req-0215"}
+{"timestamp":"2026-01-15T10:07:12Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0216","request_id":"req-0216"}
+{"timestamp":"2026-01-15T10:07:14Z","level":"warn","message":"upstream latency high","service":"gateway","host":"edge-01","trace_id":"trace-0217","request_id":"req-0217"}
+{"timestamp":"2026-01-15T10:07:16Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0218","request_id":"req-0218"}
+{"timestamp":"2026-01-15T10:07:18Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0219","request_id":"req-0219"}
+{"timestamp":"2026-01-15T10:07:20Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0220","request_id":"req-0220"}
+{"timestamp":"2026-01-15T10:07:22Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0221","request_id":"req-0221"}
+{"timestamp":"2026-01-15T10:07:24Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0222","request_id":"req-0222"}
+{"timestamp":"2026-01-15T10:07:26Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0223","request_id":"req-0223"}
+{"timestamp":"2026-01-15T10:07:28Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0224","request_id":"req-0224"}
+{"timestamp":"2026-01-15T10:07:30Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0225","request_id":"req-0225"}
+{"timestamp":"2026-01-15T10:07:32Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0226","request_id":"req-0226"}
+{"timestamp":"2026-01-15T10:07:34Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0227","request_id":"req-0227"}
+{"timestamp":"2026-01-15T10:07:36Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0228","request_id":"req-0228"}
+{"timestamp":"2026-01-15T10:07:38Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0229","request_id":"req-0229"}
+{"timestamp":"2026-01-15T10:07:40Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0230","request_id":"req-0230"}
+{"timestamp":"2026-01-15T10:07:42Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0231","request_id":"req-0231"}
+{"timestamp":"2026-01-15T10:07:44Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0232","request_id":"req-0232"}
+{"timestamp":"2026-01-15T10:07:46Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0233","request_id":"req-0233"}
+{"timestamp":"2026-01-15T10:07:48Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0234","request_id":"req-0234"}
+{"timestamp":"2026-01-15T10:07:50Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0235","request_id":"req-0235"}
+{"timestamp":"2026-01-15T10:07:52Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0236","request_id":"req-0236"}
+{"timestamp":"2026-01-15T10:07:54Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0237","request_id":"req-0237"}
+{"timestamp":"2026-01-15T10:07:56Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0238","request_id":"req-0238"}
+{"timestamp":"2026-01-15T10:07:58Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0239","request_id":"req-0239"}
+{"timestamp":"2026-01-15T10:08:00Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0240","request_id":"req-0240"}
+{"timestamp":"2026-01-15T10:08:02Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0241","request_id":"req-0241"}
+{"timestamp":"2026-01-15T10:08:04Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0242","request_id":"req-0242"}
+{"timestamp":"2026-01-15T10:08:06Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0243","request_id":"req-0243"}
+{"timestamp":"2026-01-15T10:08:08Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0244","request_id":"req-0244"}
+{"timestamp":"2026-01-15T10:08:10Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0245","request_id":"req-0245"}
+{"timestamp":"2026-01-15T10:08:12Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0246","request_id":"req-0246"}
+{"timestamp":"2026-01-15T10:08:14Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0247","request_id":"req-0247"}
+{"timestamp":"2026-01-15T10:08:16Z","level":"warn","message":"upstream latency high","service":"gateway","host":"edge-01","trace_id":"trace-0248","request_id":"req-0248"}
+{"timestamp":"2026-01-15T10:08:18Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0249","request_id":"req-0249"}
+{"timestamp":"2026-01-15T10:08:20Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0250","request_id":"req-0250"}
+{"timestamp":"2026-01-15T10:08:22Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0251","request_id":"req-0251"}
+{"timestamp":"2026-01-15T10:08:24Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0252","request_id":"req-0252"}
+{"timestamp":"2026-01-15T10:08:26Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0253","request_id":"req-0253"}
+{"timestamp":"2026-01-15T10:08:28Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0254","request_id":"req-0254"}
+{"timestamp":"2026-01-15T10:08:30Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0255","request_id":"req-0255"}
+{"timestamp":"2026-01-15T10:08:32Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0256","request_id":"req-0256"}
+{"timestamp":"2026-01-15T10:08:34Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0257","request_id":"req-0257"}
+{"timestamp":"2026-01-15T10:08:36Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0258","request_id":"req-0258"}
+{"timestamp":"2026-01-15T10:08:38Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0259","request_id":"req-0259"}
+{"timestamp":"2026-01-15T10:08:40Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0260","request_id":"req-0260"}
+{"timestamp":"2026-01-15T10:08:42Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0261","request_id":"req-0261"}
+{"timestamp":"2026-01-15T10:08:44Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0262","request_id":"req-0262"}
+{"timestamp":"2026-01-15T10:08:46Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0263","request_id":"req-0263"}
+{"timestamp":"2026-01-15T10:08:48Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0264","request_id":"req-0264"}
+{"timestamp":"2026-01-15T10:08:50Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0265","request_id":"req-0265"}
+{"timestamp":"2026-01-15T10:08:52Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0266","request_id":"req-0266"}
+{"timestamp":"2026-01-15T10:08:54Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0267","request_id":"req-0267"}
+{"timestamp":"2026-01-15T10:08:56Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0268","request_id":"req-0268"}
+{"timestamp":"2026-01-15T10:08:58Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0269","request_id":"req-0269"}
+{"timestamp":"2026-01-15T10:09:00Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0270","request_id":"req-0270"}
+{"timestamp":"2026-01-15T10:09:02Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0271","request_id":"req-0271"}
+{"timestamp":"2026-01-15T10:09:04Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0272","request_id":"req-0272"}
+{"timestamp":"2026-01-15T10:09:06Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0273","request_id":"req-0273"}
+{"timestamp":"2026-01-15T10:09:08Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0274","request_id":"req-0274"}
+{"timestamp":"2026-01-15T10:09:10Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0275","request_id":"req-0275"}
+{"timestamp":"2026-01-15T10:09:12Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0276","request_id":"req-0276"}
+{"timestamp":"2026-01-15T10:09:14Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0277","request_id":"req-0277"}
+{"timestamp":"2026-01-15T10:09:16Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0278","request_id":"req-0278"}
+{"timestamp":"2026-01-15T10:09:18Z","level":"warn","message":"upstream latency high","service":"gateway","host":"edge-01","trace_id":"trace-0279","request_id":"req-0279"}
+{"timestamp":"2026-01-15T10:09:20Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0280","request_id":"req-0280"}
+{"timestamp":"2026-01-15T10:09:22Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0281","request_id":"req-0281"}
+{"timestamp":"2026-01-15T10:09:24Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0282","request_id":"req-0282"}
+{"timestamp":"2026-01-15T10:09:26Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0283","request_id":"req-0283"}
+{"timestamp":"2026-01-15T10:09:28Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0284","request_id":"req-0284"}
+{"timestamp":"2026-01-15T10:09:30Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0285","request_id":"req-0285"}
+{"timestamp":"2026-01-15T10:09:32Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0286","request_id":"req-0286"}
+{"timestamp":"2026-01-15T10:09:34Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0287","request_id":"req-0287"}
+{"timestamp":"2026-01-15T10:09:36Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0288","request_id":"req-0288"}
+{"timestamp":"2026-01-15T10:09:38Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0289","request_id":"req-0289"}
+{"timestamp":"2026-01-15T10:09:40Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0290","request_id":"req-0290"}
+{"timestamp":"2026-01-15T10:09:42Z","level":"info","message":"POST /checkout accepted","service":"gateway","host":"edge-01","trace_id":"demo-trace-0001","request_id":"req-0291"}
+{"timestamp":"2026-01-15T10:09:44Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0292","request_id":"req-0292"}
+{"timestamp":"2026-01-15T10:09:46Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0293","request_id":"req-0293"}
+{"timestamp":"2026-01-15T10:09:48Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0294","request_id":"req-0294"}
+{"timestamp":"2026-01-15T10:09:50Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0295","request_id":"req-0295"}
+{"timestamp":"2026-01-15T10:09:52Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0296","request_id":"req-0296"}
+{"timestamp":"2026-01-15T10:09:54Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0297","request_id":"req-0297"}
+{"timestamp":"2026-01-15T10:09:56Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0298","request_id":"req-0298"}
+{"timestamp":"2026-01-15T10:09:58Z","level":"info","message":"GET /items 200","service":"gateway","host":"edge-01","trace_id":"trace-0299","request_id":"req-0299"}
+```
+
+## demo-logs/inventory.log.gz
+
+_Binary file omitted (720 bytes)._
+
+## demo-logs/payments.log
+
+```log
+2026-01-15T10:01:00Z [payments] INFO service started
+2026-01-15T10:02:00Z [payments] INFO charge attempt trace_id=demo-trace-0001
+2026-01-15T10:10:00Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0001
+2026-01-15T10:10:15Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0101
+2026-01-15T10:10:30Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0102
+2026-01-15T10:10:45Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0103
+2026-01-15T10:11:00Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0104
+2026-01-15T10:11:15Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0105
+2026-01-15T10:11:30Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0106
+2026-01-15T10:11:45Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0107
+2026-01-15T10:12:00Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0108
+2026-01-15T10:12:15Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0109
+2026-01-15T10:12:30Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0110
+2026-01-15T10:12:45Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0111
+2026-01-15T10:13:00Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0112
+2026-01-15T10:13:15Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0113
+2026-01-15T10:13:30Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0114
+2026-01-15T10:13:45Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0115
+2026-01-15T10:14:00Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0116
+2026-01-15T10:14:15Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0117
+2026-01-15T10:14:30Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0118
+2026-01-15T10:14:45Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0119
+2026-01-15T10:15:00Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0120
+2026-01-15T10:15:15Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0121
+2026-01-15T10:15:30Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0122
+2026-01-15T10:15:45Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0123
+2026-01-15T10:16:00Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0124
+2026-01-15T10:16:15Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0125
+2026-01-15T10:16:30Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0126
+2026-01-15T10:16:45Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0127
+2026-01-15T10:17:00Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0128
+2026-01-15T10:17:15Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0129
+2026-01-15T10:17:30Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0130
+2026-01-15T10:17:45Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0131
+2026-01-15T10:18:00Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0132
+2026-01-15T10:18:15Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0133
+2026-01-15T10:18:30Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0134
+2026-01-15T10:18:45Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0135
+2026-01-15T10:19:00Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0136
+2026-01-15T10:19:15Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0137
+2026-01-15T10:19:30Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0138
+2026-01-15T10:19:45Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0139
+2026-01-15T10:20:00Z [payments] ERROR login failed password=hunter2-test user=demo-user
+2026-01-15T10:21:00Z [payments] INFO recovered, circuit breaker half-open
+```
+
+## demo-out/incident/checksums.sha256
+
+```
+4302404147150678574bf43641e34b5f31a71e30b4bc71017e21d78dbc15a1a1  diagnostics.json
+37572ed5ee7811cc299bde0055ebffdfd28184f7f9d7cc66110f12adb84b4053  events.jsonl
+4db33122189e046046f6945b70b8235d98d40ddfef98730d8ae4270c823b26a7  incidents.json
+bb91e1bdc71b4eab2b33d9c13d67f62e1188c3acfcfdda6e3ebb8b0aa7dc5987  redaction.json
+bbf8d1328196937273818df64f090c2457a5318250b3782650e79eb3991a9130  report.html
+c621af85d5e06c1e59e7e8c5d377dc21e5e6b3464ab172a72767766b1416bd7d  summary.json
+```
+
+## demo-out/incident/diagnostics.json
+
+```json
+{
+  "cardinality_overflow": false,
+  "diagnostics": [
+    {
+      "file": "auth.logfmt",
+      "line_no": 203,
+      "reason": "invalid JSON"
+    },
+    {
+      "file": "gateway.jsonl",
+      "line_no": 152,
+      "reason": "invalid JSON"
+    }
+  ],
+  "distinct_request_ids": 300,
+  "distinct_trace_ids": 299,
+  "files": [
+    {
+      "bytes": 20663,
+      "invalid_utf8_records": 0,
+      "malformed_records": 1,
+      "name": "auth.logfmt",
+      "parsed_records": 202,
+      "too_long_records": 0,
+      "total_records": 203
+    },
+    {
+      "bytes": 49337,
+      "invalid_utf8_records": 0,
+      "malformed_records": 1,
+      "name": "gateway.jsonl",
+      "parsed_records": 300,
+      "too_long_records": 0,
+      "total_records": 301
+    },
+    {
+      "bytes": 7170,
+      "invalid_utf8_records": 0,
+      "malformed_records": 0,
+      "name": "inventory.log.gz",
+      "parsed_records": 120,
+      "too_long_records": 0,
+      "total_records": 120
+    },
+    {
+      "bytes": 4332,
+      "invalid_utf8_records": 0,
+      "malformed_records": 0,
+      "name": "payments.log",
+      "parsed_records": 44,
+      "too_long_records": 0,
+      "total_records": 44
+    }
+  ],
+  "max_cardinality": 50000
+}
+```
+
+## demo-out/incident/events.jsonl
+
+```
+{"timestamp":"2026-01-15T10:02:00Z","timestamp_raw":"2026-01-15T10:02:00Z","severity":"error","level_raw":"error","message":"token validation failed","service":"auth","host":"idp-01","trace_id":"demo-trace-0001","fields":{},"source":"auth.logfmt","line_no":1,"format":"logfmt"}
+{"timestamp":"2026-01-15T10:04:39Z","timestamp_raw":"2026-01-15T10:04:39Z","severity":"error","level_raw":"error","message":"token validation failed","service":"auth","host":"idp-01","trace_id":"trace-0159","fields":{},"source":"auth.logfmt","line_no":54,"format":"logfmt"}
+{"timestamp":"2026-01-15T10:07:18Z","timestamp_raw":"2026-01-15T10:07:18Z","severity":"error","level_raw":"error","message":"token validation failed","service":"auth","host":"idp-01","trace_id":"trace-0018","fields":{},"source":"auth.logfmt","line_no":107,"format":"logfmt"}
+{"timestamp":"2026-01-15T10:09:57Z","timestamp_raw":"2026-01-15T10:09:57Z","severity":"error","level_raw":"error","message":"token validation failed","service":"auth","host":"idp-01","trace_id":"trace-0177","fields":{},"source":"auth.logfmt","line_no":160,"format":"logfmt"}
+{"timestamp":"2026-01-15T10:10:00Z","timestamp_raw":"2026-01-15T10:10:00Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0001","service":"payments","fields":{},"source":"payments.log","line_no":3,"format":"plain"}
+{"timestamp":"2026-01-15T10:10:15Z","timestamp_raw":"2026-01-15T10:10:15Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0101","service":"payments","fields":{},"source":"payments.log","line_no":4,"format":"plain"}
+{"timestamp":"2026-01-15T10:10:30Z","timestamp_raw":"2026-01-15T10:10:30Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0102","service":"payments","fields":{},"source":"payments.log","line_no":5,"format":"plain"}
+{"timestamp":"2026-01-15T10:10:45Z","timestamp_raw":"2026-01-15T10:10:45Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0103","service":"payments","fields":{},"source":"payments.log","line_no":6,"format":"plain"}
+{"timestamp":"2026-01-15T10:11:00Z","timestamp_raw":"2026-01-15T10:11:00Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0104","service":"payments","fields":{},"source":"payments.log","line_no":7,"format":"plain"}
+{"timestamp":"2026-01-15T10:11:15Z","timestamp_raw":"2026-01-15T10:11:15Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0105","service":"payments","fields":{},"source":"payments.log","line_no":8,"format":"plain"}
+{"timestamp":"2026-01-15T10:11:30Z","timestamp_raw":"2026-01-15T10:11:30Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0106","service":"payments","fields":{},"source":"payments.log","line_no":9,"format":"plain"}
+{"timestamp":"2026-01-15T10:11:45Z","timestamp_raw":"2026-01-15T10:11:45Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0107","service":"payments","fields":{},"source":"payments.log","line_no":10,"format":"plain"}
+{"timestamp":"2026-01-15T10:12:00Z","timestamp_raw":"2026-01-15T10:12:00Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0108","service":"payments","fields":{},"source":"payments.log","line_no":11,"format":"plain"}
+{"timestamp":"2026-01-15T10:12:15Z","timestamp_raw":"2026-01-15T10:12:15Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0109","service":"payments","fields":{},"source":"payments.log","line_no":12,"format":"plain"}
+{"timestamp":"2026-01-15T10:12:30Z","timestamp_raw":"2026-01-15T10:12:30Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0110","service":"payments","fields":{},"source":"payments.log","line_no":13,"format":"plain"}
+{"timestamp":"2026-01-15T10:12:45Z","timestamp_raw":"2026-01-15T10:12:45Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0111","service":"payments","fields":{},"source":"payments.log","line_no":14,"format":"plain"}
+{"timestamp":"2026-01-15T10:13:00Z","timestamp_raw":"2026-01-15T10:13:00Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0112","service":"payments","fields":{},"source":"payments.log","line_no":15,"format":"plain"}
+{"timestamp":"2026-01-15T10:13:15Z","timestamp_raw":"2026-01-15T10:13:15Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0113","service":"payments","fields":{},"source":"payments.log","line_no":16,"format":"plain"}
+{"timestamp":"2026-01-15T10:13:30Z","timestamp_raw":"2026-01-15T10:13:30Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0114","service":"payments","fields":{},"source":"payments.log","line_no":17,"format":"plain"}
+{"timestamp":"2026-01-15T10:13:45Z","timestamp_raw":"2026-01-15T10:13:45Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0115","service":"payments","fields":{},"source":"payments.log","line_no":18,"format":"plain"}
+{"timestamp":"2026-01-15T10:14:00Z","timestamp_raw":"2026-01-15T10:14:00Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0116","service":"payments","fields":{},"source":"payments.log","line_no":19,"format":"plain"}
+{"timestamp":"2026-01-15T10:14:15Z","timestamp_raw":"2026-01-15T10:14:15Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0117","service":"payments","fields":{},"source":"payments.log","line_no":20,"format":"plain"}
+{"timestamp":"2026-01-15T10:14:30Z","timestamp_raw":"2026-01-15T10:14:30Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0118","service":"payments","fields":{},"source":"payments.log","line_no":21,"format":"plain"}
+{"timestamp":"2026-01-15T10:14:45Z","timestamp_raw":"2026-01-15T10:14:45Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0119","service":"payments","fields":{},"source":"payments.log","line_no":22,"format":"plain"}
+{"timestamp":"2026-01-15T10:15:00Z","timestamp_raw":"2026-01-15T10:15:00Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0120","service":"payments","fields":{},"source":"payments.log","line_no":23,"format":"plain"}
+{"timestamp":"2026-01-15T10:15:15Z","timestamp_raw":"2026-01-15T10:15:15Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0121","service":"payments","fields":{},"source":"payments.log","line_no":24,"format":"plain"}
+{"timestamp":"2026-01-15T10:15:30Z","timestamp_raw":"2026-01-15T10:15:30Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0122","service":"payments","fields":{},"source":"payments.log","line_no":25,"format":"plain"}
+{"timestamp":"2026-01-15T10:15:45Z","timestamp_raw":"2026-01-15T10:15:45Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0123","service":"payments","fields":{},"source":"payments.log","line_no":26,"format":"plain"}
+{"timestamp":"2026-01-15T10:16:00Z","timestamp_raw":"2026-01-15T10:16:00Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0124","service":"payments","fields":{},"source":"payments.log","line_no":27,"format":"plain"}
+{"timestamp":"2026-01-15T10:16:15Z","timestamp_raw":"2026-01-15T10:16:15Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0125","service":"payments","fields":{},"source":"payments.log","line_no":28,"format":"plain"}
+{"timestamp":"2026-01-15T10:16:30Z","timestamp_raw":"2026-01-15T10:16:30Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0126","service":"payments","fields":{},"source":"payments.log","line_no":29,"format":"plain"}
+{"timestamp":"2026-01-15T10:16:45Z","timestamp_raw":"2026-01-15T10:16:45Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0127","service":"payments","fields":{},"source":"payments.log","line_no":30,"format":"plain"}
+{"timestamp":"2026-01-15T10:17:00Z","timestamp_raw":"2026-01-15T10:17:00Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0128","service":"payments","fields":{},"source":"payments.log","line_no":31,"format":"plain"}
+{"timestamp":"2026-01-15T10:17:15Z","timestamp_raw":"2026-01-15T10:17:15Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0129","service":"payments","fields":{},"source":"payments.log","line_no":32,"format":"plain"}
+{"timestamp":"2026-01-15T10:17:30Z","timestamp_raw":"2026-01-15T10:17:30Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0130","service":"payments","fields":{},"source":"payments.log","line_no":33,"format":"plain"}
+{"timestamp":"2026-01-15T10:17:45Z","timestamp_raw":"2026-01-15T10:17:45Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0131","service":"payments","fields":{},"source":"payments.log","line_no":34,"format":"plain"}
+{"timestamp":"2026-01-15T10:18:00Z","timestamp_raw":"2026-01-15T10:18:00Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0132","service":"payments","fields":{},"source":"payments.log","line_no":35,"format":"plain"}
+{"timestamp":"2026-01-15T10:18:15Z","timestamp_raw":"2026-01-15T10:18:15Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0133","service":"payments","fields":{},"source":"payments.log","line_no":36,"format":"plain"}
+{"timestamp":"2026-01-15T10:18:30Z","timestamp_raw":"2026-01-15T10:18:30Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0134","service":"payments","fields":{},"source":"payments.log","line_no":37,"format":"plain"}
+{"timestamp":"2026-01-15T10:18:45Z","timestamp_raw":"2026-01-15T10:18:45Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0135","service":"payments","fields":{},"source":"payments.log","line_no":38,"format":"plain"}
+{"timestamp":"2026-01-15T10:19:00Z","timestamp_raw":"2026-01-15T10:19:00Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0136","service":"payments","fields":{},"source":"payments.log","line_no":39,"format":"plain"}
+{"timestamp":"2026-01-15T10:19:15Z","timestamp_raw":"2026-01-15T10:19:15Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0137","service":"payments","fields":{},"source":"payments.log","line_no":40,"format":"plain"}
+{"timestamp":"2026-01-15T10:19:30Z","timestamp_raw":"2026-01-15T10:19:30Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0138","service":"payments","fields":{},"source":"payments.log","line_no":41,"format":"plain"}
+{"timestamp":"2026-01-15T10:19:45Z","timestamp_raw":"2026-01-15T10:19:45Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0139","service":"payments","fields":{},"source":"payments.log","line_no":42,"format":"plain"}
+{"timestamp":"2026-01-15T10:20:00Z","timestamp_raw":"2026-01-15T10:20:00Z","severity":"error","level_raw":"ERROR","message":"[payments] ERROR login failed password=[REDACTED] user=demo-user","service":"payments","fields":{},"source":"payments.log","line_no":43,"format":"plain"}
+```
+
+## demo-out/incident/incidents.json
+
+```json
+{
+  "incidents": [
+    {
+      "end": "2026-01-15T10:20:00Z",
+      "error_count": 40,
+      "services": {
+        "payments": 40
+      },
+      "start": "2026-01-15T10:10:00Z",
+      "top_errors": [
+        {
+          "count": 40,
+          "message": "[payments] ERROR payment gateway timeout after # ms trace_id=demo-trace-#",
+          "services": []
+        }
+      ]
+    }
+  ],
+  "note": "Candidate windows are statistical groupings of error bursts, not proof of a single root cause.",
+  "threshold": 5,
+  "window_secs": 300
+}
+```
+
+## demo-out/incident/manifest.json
+
+```json
+{
+  "events_included": 45,
+  "files": [
+    {
+      "bytes": 481,
+      "path": "checksums.sha256",
+      "sha256": "5d008fe3c47d3c295ed0fd90722fa6177c796bda5fb7284fb0a8b7df0c31d209"
+    },
+    {
+      "bytes": 1208,
+      "path": "diagnostics.json",
+      "sha256": "4302404147150678574bf43641e34b5f31a71e30b4bc71017e21d78dbc15a1a1"
+    },
+    {
+      "bytes": 13134,
+      "path": "events.jsonl",
+      "sha256": "37572ed5ee7811cc299bde0055ebffdfd28184f7f9d7cc66110f12adb84b4053"
+    },
+    {
+      "bytes": 534,
+      "path": "incidents.json",
+      "sha256": "4db33122189e046046f6945b70b8235d98d40ddfef98730d8ae4270c823b26a7"
+    },
+    {
+      "bytes": 303,
+      "path": "redaction.json",
+      "sha256": "bb91e1bdc71b4eab2b33d9c13d67f62e1188c3acfcfdda6e3ebb8b0aa7dc5987"
+    },
+    {
+      "bytes": 1256,
+      "path": "report.html",
+      "sha256": "bbf8d1328196937273818df64f090c2457a5318250b3782650e79eb3991a9130"
+    },
+    {
+      "bytes": 2963,
+      "path": "summary.json",
+      "sha256": "c621af85d5e06c1e59e7e8c5d377dc21e5e6b3464ab172a72767766b1416bd7d"
+    }
+  ],
+  "format_version": 1,
+  "generated_from_latest_event": "2026-01-15T10:21:00Z",
+  "inputs": [
+    {
+      "malformed_records": 1,
+      "name": "auth.logfmt",
+      "parsed_records": 202,
+      "size_bytes": 20663,
+      "total_records": 203
+    },
+    {
+      "malformed_records": 1,
+      "name": "gateway.jsonl",
+      "parsed_records": 300,
+      "size_bytes": 49337,
+      "total_records": 301
+    },
+    {
+      "malformed_records": 0,
+      "name": "inventory.log.gz",
+      "parsed_records": 120,
+      "size_bytes": 720,
+      "total_records": 120
+    },
+    {
+      "malformed_records": 0,
+      "name": "payments.log",
+      "parsed_records": 44,
+      "size_bytes": 4332,
+      "total_records": 44
+    }
+  ],
+  "limits": {
+    "event_limit": 1000,
+    "incident_threshold": 5,
+    "max_cardinality": 50000,
+    "window_secs": 300
+  },
+  "note": "Content files are byte-reproducible for identical inputs and options. This manifest's own hash is not self-referential; verify with `sift verify-bundle`.",
+  "redactions_applied": 1,
+  "tool": "sift",
+  "tool_version": "0.3.1"
+}
+```
+
+## demo-out/incident/redaction.json
+
+```json
+{
+  "custom_pattern_rules": 2,
+  "detectors": {
+    "authorization_header": true,
+    "bearer_tokens": true,
+    "email_addresses": true,
+    "key_assignments": true,
+    "known_key_formats": true,
+    "secret_query_params": true
+  },
+  "replacements": 1,
+  "scope": "exported events in events.jsonl"
+}
+```
+
+## demo-out/incident/report.html
+
+```
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Sift incident report</title><style>body{font-family:system-ui,sans-serif;margin:2rem;color:#111}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3rem .6rem;text-align:left}</style></head><body>
+<h1>Sift incident report</h1>
+<p>Records: 668 (parsed 666, malformed 2, invalid-utf8 0, over-long 0). Time range: 2026-01-15T10:00:00Z .. 2026-01-15T10:21:00Z.</p>
+<p><em>Candidate incident windows are statistical groupings of error bursts, not proof of a single root cause. Redacted content is pattern-redacted; it is not guaranteed anonymous.</em></p>
+<h2>Top errors</h2><table><tr><th>Count</th><th>Message</th><th>Services</th></tr>
+<tr><td>40</td><td>[payments] ERROR payment gateway timeout after # ms trace_id=demo-trace-#</td><td>payments</td></tr>
+<tr><td>4</td><td>token validation failed</td><td>auth</td></tr>
+<tr><td>1</td><td>[payments] ERROR login failed password=hunter2-test user=demo-user</td><td>payments</td></tr>
+</table>
+<h2>Candidate incident windows</h2><table><tr><th>Start</th><th>End</th><th>Errors</th><th>Services</th></tr>
+<tr><td>2026-01-15T10:10:00Z</td><td>2026-01-15T10:20:00Z</td><td>40</td><td>payments=40</td></tr>
+</table>
+</body></html>
+```
+
+## demo-out/incident/summary.json
+
+```json
+{
+  "total_records": 668,
+  "parsed_records": 666,
+  "malformed_records": 2,
+  "invalid_utf8_records": 0,
+  "too_long_records": 0,
+  "skipped_empty_lines": 0,
+  "bytes_read": 81502,
+  "severity_distribution": {
+    "error": 45,
+    "info": 612,
+    "warn": 9
+  },
+  "service_distribution": {
+    "auth": 202,
+    "gateway": 300,
+    "inventory": 120,
+    "payments": 44
+  },
+  "host_distribution": {
+    "edge-01": 300,
+    "idp-01": 200
+  },
+  "format_distribution": {
+    "jsonl": 300,
+    "logfmt": 202,
+    "plain": 164
+  },
+  "time_min": "2026-01-15T10:00:00Z",
+  "time_max": "2026-01-15T10:21:00Z",
+  "top_errors": [
+    {
+      "message": "[payments] ERROR payment gateway timeout after # ms trace_id=demo-trace-#",
+      "count": 40,
+      "first_seen": "2026-01-15T10:10:00Z",
+      "last_seen": "2026-01-15T10:19:45Z",
+      "services": [
+        "payments"
+      ]
+    },
+    {
+      "message": "token validation failed",
+      "count": 4,
+      "first_seen": "2026-01-15T10:02:00Z",
+      "last_seen": "2026-01-15T10:09:57Z",
+      "services": [
+        "auth"
+      ]
+    },
+    {
+      "message": "[payments] ERROR login failed password=hunter2-test user=demo-user",
+      "count": 1,
+      "first_seen": "2026-01-15T10:20:00Z",
+      "last_seen": "2026-01-15T10:20:00Z",
+      "services": [
+        "payments"
+      ]
+    }
+  ],
+  "distinct_trace_ids": 299,
+  "distinct_request_ids": 300,
+  "cardinality_overflow": false,
+  "incidents": [
+    {
+      "start": "2026-01-15T10:10:00Z",
+      "end": "2026-01-15T10:20:00Z",
+      "error_count": 40,
+      "services": {
+        "payments": 40
+      },
+      "top_errors": [
+        {
+          "message": "[payments] ERROR payment gateway timeout after # ms trace_id=demo-trace-#",
+          "count": 40,
+          "services": []
+        }
+      ]
+    }
+  ],
+  "incident_window_secs": 300,
+  "incident_threshold": 5,
+  "files": [
+    {
+      "name": "auth.logfmt",
+      "bytes": 20663,
+      "total_records": 203,
+      "parsed_records": 202,
+      "malformed_records": 1,
+      "invalid_utf8_records": 0,
+      "too_long_records": 0
+    },
+    {
+      "name": "gateway.jsonl",
+      "bytes": 49337,
+      "total_records": 301,
+      "parsed_records": 300,
+      "malformed_records": 1,
+      "invalid_utf8_records": 0,
+      "too_long_records": 0
+    },
+    {
+      "name": "inventory.log.gz",
+      "bytes": 7170,
+      "total_records": 120,
+      "parsed_records": 120,
+      "malformed_records": 0,
+      "invalid_utf8_records": 0,
+      "too_long_records": 0
+    },
+    {
+      "name": "payments.log",
+      "bytes": 4332,
+      "total_records": 44,
+      "parsed_records": 44,
+      "malformed_records": 0,
+      "invalid_utf8_records": 0,
+      "too_long_records": 0
+    }
+  ],
+  "diagnostics": [
+    {
+      "file": "auth.logfmt",
+      "line_no": 203,
+      "reason": "invalid JSON"
+    },
+    {
+      "file": "gateway.jsonl",
+      "line_no": 152,
+      "reason": "invalid JSON"
+    }
+  ]
+}
+```
+
+## demo-out/sanitized/auth.logfmt
+
+```
+host=idp-01 level=error msg="token validation failed" service=auth trace_id=demo-trace-0001 ts=2026-01-15T10:02:00Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0003 ts=2026-01-15T10:02:03Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0006 ts=2026-01-15T10:02:06Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0009 ts=2026-01-15T10:02:09Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0012 ts=2026-01-15T10:02:12Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0015 ts=2026-01-15T10:02:15Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0018 ts=2026-01-15T10:02:18Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0021 ts=2026-01-15T10:02:21Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0024 ts=2026-01-15T10:02:24Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0027 ts=2026-01-15T10:02:27Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0030 ts=2026-01-15T10:02:30Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0033 ts=2026-01-15T10:02:33Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0036 ts=2026-01-15T10:02:36Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0039 ts=2026-01-15T10:02:39Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0042 ts=2026-01-15T10:02:42Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0045 ts=2026-01-15T10:02:45Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0048 ts=2026-01-15T10:02:48Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0051 ts=2026-01-15T10:02:51Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0054 ts=2026-01-15T10:02:54Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0057 ts=2026-01-15T10:02:57Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0060 ts=2026-01-15T10:03:00Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0063 ts=2026-01-15T10:03:03Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0066 ts=2026-01-15T10:03:06Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0069 ts=2026-01-15T10:03:09Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0072 ts=2026-01-15T10:03:12Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0075 ts=2026-01-15T10:03:15Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0078 ts=2026-01-15T10:03:18Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0081 ts=2026-01-15T10:03:21Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0084 ts=2026-01-15T10:03:24Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0087 ts=2026-01-15T10:03:27Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0090 ts=2026-01-15T10:03:30Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0093 ts=2026-01-15T10:03:33Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0096 ts=2026-01-15T10:03:36Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0099 ts=2026-01-15T10:03:39Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0102 ts=2026-01-15T10:03:42Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0105 ts=2026-01-15T10:03:45Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0108 ts=2026-01-15T10:03:48Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0111 ts=2026-01-15T10:03:51Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0114 ts=2026-01-15T10:03:54Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0117 ts=2026-01-15T10:03:57Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0120 ts=2026-01-15T10:04:00Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0123 ts=2026-01-15T10:04:03Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0126 ts=2026-01-15T10:04:06Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0129 ts=2026-01-15T10:04:09Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0132 ts=2026-01-15T10:04:12Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0135 ts=2026-01-15T10:04:15Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0138 ts=2026-01-15T10:04:18Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0141 ts=2026-01-15T10:04:21Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0144 ts=2026-01-15T10:04:24Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0147 ts=2026-01-15T10:04:27Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0150 ts=2026-01-15T10:04:30Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0153 ts=2026-01-15T10:04:33Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0156 ts=2026-01-15T10:04:36Z
+host=idp-01 level=error msg="token validation failed" service=auth trace_id=trace-0159 ts=2026-01-15T10:04:39Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0162 ts=2026-01-15T10:04:42Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0165 ts=2026-01-15T10:04:45Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0168 ts=2026-01-15T10:04:48Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0171 ts=2026-01-15T10:04:51Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0174 ts=2026-01-15T10:04:54Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0177 ts=2026-01-15T10:04:57Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0180 ts=2026-01-15T10:05:00Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0183 ts=2026-01-15T10:05:03Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0186 ts=2026-01-15T10:05:06Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0189 ts=2026-01-15T10:05:09Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0192 ts=2026-01-15T10:05:12Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0195 ts=2026-01-15T10:05:15Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0198 ts=2026-01-15T10:05:18Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0201 ts=2026-01-15T10:05:21Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0204 ts=2026-01-15T10:05:24Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0207 ts=2026-01-15T10:05:27Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0210 ts=2026-01-15T10:05:30Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0213 ts=2026-01-15T10:05:33Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0216 ts=2026-01-15T10:05:36Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0219 ts=2026-01-15T10:05:39Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0222 ts=2026-01-15T10:05:42Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0225 ts=2026-01-15T10:05:45Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0228 ts=2026-01-15T10:05:48Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0231 ts=2026-01-15T10:05:51Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0234 ts=2026-01-15T10:05:54Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0237 ts=2026-01-15T10:05:57Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0240 ts=2026-01-15T10:06:00Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0243 ts=2026-01-15T10:06:03Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0246 ts=2026-01-15T10:06:06Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0249 ts=2026-01-15T10:06:09Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0252 ts=2026-01-15T10:06:12Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0255 ts=2026-01-15T10:06:15Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0258 ts=2026-01-15T10:06:18Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0261 ts=2026-01-15T10:06:21Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0264 ts=2026-01-15T10:06:24Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0267 ts=2026-01-15T10:06:27Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0270 ts=2026-01-15T10:06:30Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0273 ts=2026-01-15T10:06:33Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0276 ts=2026-01-15T10:06:36Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0279 ts=2026-01-15T10:06:39Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0282 ts=2026-01-15T10:06:42Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0285 ts=2026-01-15T10:06:45Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0288 ts=2026-01-15T10:06:48Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0291 ts=2026-01-15T10:06:51Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0294 ts=2026-01-15T10:06:54Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0297 ts=2026-01-15T10:06:57Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0000 ts=2026-01-15T10:07:00Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0003 ts=2026-01-15T10:07:03Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0006 ts=2026-01-15T10:07:06Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0009 ts=2026-01-15T10:07:09Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0012 ts=2026-01-15T10:07:12Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0015 ts=2026-01-15T10:07:15Z
+host=idp-01 level=error msg="token validation failed" service=auth trace_id=trace-0018 ts=2026-01-15T10:07:18Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0021 ts=2026-01-15T10:07:21Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0024 ts=2026-01-15T10:07:24Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0027 ts=2026-01-15T10:07:27Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0030 ts=2026-01-15T10:07:30Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0033 ts=2026-01-15T10:07:33Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0036 ts=2026-01-15T10:07:36Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0039 ts=2026-01-15T10:07:39Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0042 ts=2026-01-15T10:07:42Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0045 ts=2026-01-15T10:07:45Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0048 ts=2026-01-15T10:07:48Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0051 ts=2026-01-15T10:07:51Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0054 ts=2026-01-15T10:07:54Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0057 ts=2026-01-15T10:07:57Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0060 ts=2026-01-15T10:08:00Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0063 ts=2026-01-15T10:08:03Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0066 ts=2026-01-15T10:08:06Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0069 ts=2026-01-15T10:08:09Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0072 ts=2026-01-15T10:08:12Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0075 ts=2026-01-15T10:08:15Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0078 ts=2026-01-15T10:08:18Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0081 ts=2026-01-15T10:08:21Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0084 ts=2026-01-15T10:08:24Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0087 ts=2026-01-15T10:08:27Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0090 ts=2026-01-15T10:08:30Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0093 ts=2026-01-15T10:08:33Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0096 ts=2026-01-15T10:08:36Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0099 ts=2026-01-15T10:08:39Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0102 ts=2026-01-15T10:08:42Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0105 ts=2026-01-15T10:08:45Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0108 ts=2026-01-15T10:08:48Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0111 ts=2026-01-15T10:08:51Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0114 ts=2026-01-15T10:08:54Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0117 ts=2026-01-15T10:08:57Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0120 ts=2026-01-15T10:09:00Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0123 ts=2026-01-15T10:09:03Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0126 ts=2026-01-15T10:09:06Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0129 ts=2026-01-15T10:09:09Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0132 ts=2026-01-15T10:09:12Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0135 ts=2026-01-15T10:09:15Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0138 ts=2026-01-15T10:09:18Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0141 ts=2026-01-15T10:09:21Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0144 ts=2026-01-15T10:09:24Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0147 ts=2026-01-15T10:09:27Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0150 ts=2026-01-15T10:09:30Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0153 ts=2026-01-15T10:09:33Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0156 ts=2026-01-15T10:09:36Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0159 ts=2026-01-15T10:09:39Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0162 ts=2026-01-15T10:09:42Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0165 ts=2026-01-15T10:09:45Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0168 ts=2026-01-15T10:09:48Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0171 ts=2026-01-15T10:09:51Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0174 ts=2026-01-15T10:09:54Z
+host=idp-01 level=error msg="token validation failed" service=auth trace_id=trace-0177 ts=2026-01-15T10:09:57Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0180 ts=2026-01-15T10:10:00Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0183 ts=2026-01-15T10:10:03Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0186 ts=2026-01-15T10:10:06Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0189 ts=2026-01-15T10:10:09Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0192 ts=2026-01-15T10:10:12Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0195 ts=2026-01-15T10:10:15Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0198 ts=2026-01-15T10:10:18Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0201 ts=2026-01-15T10:10:21Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0204 ts=2026-01-15T10:10:24Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0207 ts=2026-01-15T10:10:27Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0210 ts=2026-01-15T10:10:30Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0213 ts=2026-01-15T10:10:33Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0216 ts=2026-01-15T10:10:36Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0219 ts=2026-01-15T10:10:39Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0222 ts=2026-01-15T10:10:42Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0225 ts=2026-01-15T10:10:45Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0228 ts=2026-01-15T10:10:48Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0231 ts=2026-01-15T10:10:51Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0234 ts=2026-01-15T10:10:54Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0237 ts=2026-01-15T10:10:57Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0240 ts=2026-01-15T10:11:00Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0243 ts=2026-01-15T10:11:03Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0246 ts=2026-01-15T10:11:06Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0249 ts=2026-01-15T10:11:09Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0252 ts=2026-01-15T10:11:12Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0255 ts=2026-01-15T10:11:15Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0258 ts=2026-01-15T10:11:18Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0261 ts=2026-01-15T10:11:21Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0264 ts=2026-01-15T10:11:24Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0267 ts=2026-01-15T10:11:27Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0270 ts=2026-01-15T10:11:30Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0273 ts=2026-01-15T10:11:33Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0276 ts=2026-01-15T10:11:36Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0279 ts=2026-01-15T10:11:39Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0282 ts=2026-01-15T10:11:42Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0285 ts=2026-01-15T10:11:45Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0288 ts=2026-01-15T10:11:48Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0291 ts=2026-01-15T10:11:51Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0294 ts=2026-01-15T10:11:54Z
+host=idp-01 level=info msg="user session ok" service=auth trace_id=trace-0297 ts=2026-01-15T10:11:57Z
+api_key=[REDACTED] level=info msg="oauth callback" service=auth ts=2026-01-15T10:05:00Z
+level=info msg="Authorization: [REDACTED]" service=auth ts=2026-01-15T10:06:00Z
+{malformed logfmt line
+```
+
+## demo-out/sanitized/gateway.jsonl
+
+```
+{"host":"edge-01","level":"info","message":"POST /checkout accepted","request_id":"req-0000","service":"gateway","timestamp":"2026-01-15T10:00:00Z","trace_id":"demo-trace-0001"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0001","service":"gateway","timestamp":"2026-01-15T10:00:02Z","trace_id":"trace-0001"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0002","service":"gateway","timestamp":"2026-01-15T10:00:04Z","trace_id":"trace-0002"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0003","service":"gateway","timestamp":"2026-01-15T10:00:06Z","trace_id":"trace-0003"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0004","service":"gateway","timestamp":"2026-01-15T10:00:08Z","trace_id":"trace-0004"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0005","service":"gateway","timestamp":"2026-01-15T10:00:10Z","trace_id":"trace-0005"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0006","service":"gateway","timestamp":"2026-01-15T10:00:12Z","trace_id":"trace-0006"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0007","service":"gateway","timestamp":"2026-01-15T10:00:14Z","trace_id":"trace-0007"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0008","service":"gateway","timestamp":"2026-01-15T10:00:16Z","trace_id":"trace-0008"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0009","service":"gateway","timestamp":"2026-01-15T10:00:18Z","trace_id":"trace-0009"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0010","service":"gateway","timestamp":"2026-01-15T10:00:20Z","trace_id":"trace-0010"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0011","service":"gateway","timestamp":"2026-01-15T10:00:22Z","trace_id":"trace-0011"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0012","service":"gateway","timestamp":"2026-01-15T10:00:24Z","trace_id":"trace-0012"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0013","service":"gateway","timestamp":"2026-01-15T10:00:26Z","trace_id":"trace-0013"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0014","service":"gateway","timestamp":"2026-01-15T10:00:28Z","trace_id":"trace-0014"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0015","service":"gateway","timestamp":"2026-01-15T10:00:30Z","trace_id":"trace-0015"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0016","service":"gateway","timestamp":"2026-01-15T10:00:32Z","trace_id":"trace-0016"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0017","service":"gateway","timestamp":"2026-01-15T10:00:34Z","trace_id":"trace-0017"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0018","service":"gateway","timestamp":"2026-01-15T10:00:36Z","trace_id":"trace-0018"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0019","service":"gateway","timestamp":"2026-01-15T10:00:38Z","trace_id":"trace-0019"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0020","service":"gateway","timestamp":"2026-01-15T10:00:40Z","trace_id":"trace-0020"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0021","service":"gateway","timestamp":"2026-01-15T10:00:42Z","trace_id":"trace-0021"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0022","service":"gateway","timestamp":"2026-01-15T10:00:44Z","trace_id":"trace-0022"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0023","service":"gateway","timestamp":"2026-01-15T10:00:46Z","trace_id":"trace-0023"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0024","service":"gateway","timestamp":"2026-01-15T10:00:48Z","trace_id":"trace-0024"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0025","service":"gateway","timestamp":"2026-01-15T10:00:50Z","trace_id":"trace-0025"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0026","service":"gateway","timestamp":"2026-01-15T10:00:52Z","trace_id":"trace-0026"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0027","service":"gateway","timestamp":"2026-01-15T10:00:54Z","trace_id":"trace-0027"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0028","service":"gateway","timestamp":"2026-01-15T10:00:56Z","trace_id":"trace-0028"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0029","service":"gateway","timestamp":"2026-01-15T10:00:58Z","trace_id":"trace-0029"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0030","service":"gateway","timestamp":"2026-01-15T10:01:00Z","trace_id":"trace-0030"}
+{"host":"edge-01","level":"warn","message":"upstream latency high","request_id":"req-0031","service":"gateway","timestamp":"2026-01-15T10:01:02Z","trace_id":"trace-0031"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0032","service":"gateway","timestamp":"2026-01-15T10:01:04Z","trace_id":"trace-0032"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0033","service":"gateway","timestamp":"2026-01-15T10:01:06Z","trace_id":"trace-0033"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0034","service":"gateway","timestamp":"2026-01-15T10:01:08Z","trace_id":"trace-0034"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0035","service":"gateway","timestamp":"2026-01-15T10:01:10Z","trace_id":"trace-0035"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0036","service":"gateway","timestamp":"2026-01-15T10:01:12Z","trace_id":"trace-0036"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0037","service":"gateway","timestamp":"2026-01-15T10:01:14Z","trace_id":"trace-0037"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0038","service":"gateway","timestamp":"2026-01-15T10:01:16Z","trace_id":"trace-0038"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0039","service":"gateway","timestamp":"2026-01-15T10:01:18Z","trace_id":"trace-0039"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0040","service":"gateway","timestamp":"2026-01-15T10:01:20Z","trace_id":"trace-0040"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0041","service":"gateway","timestamp":"2026-01-15T10:01:22Z","trace_id":"trace-0041"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0042","service":"gateway","timestamp":"2026-01-15T10:01:24Z","trace_id":"trace-0042"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0043","service":"gateway","timestamp":"2026-01-15T10:01:26Z","trace_id":"trace-0043"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0044","service":"gateway","timestamp":"2026-01-15T10:01:28Z","trace_id":"trace-0044"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0045","service":"gateway","timestamp":"2026-01-15T10:01:30Z","trace_id":"trace-0045"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0046","service":"gateway","timestamp":"2026-01-15T10:01:32Z","trace_id":"trace-0046"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0047","service":"gateway","timestamp":"2026-01-15T10:01:34Z","trace_id":"trace-0047"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0048","service":"gateway","timestamp":"2026-01-15T10:01:36Z","trace_id":"trace-0048"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0049","service":"gateway","timestamp":"2026-01-15T10:01:38Z","trace_id":"trace-0049"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0050","service":"gateway","timestamp":"2026-01-15T10:01:40Z","trace_id":"trace-0050"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0051","service":"gateway","timestamp":"2026-01-15T10:01:42Z","trace_id":"trace-0051"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0052","service":"gateway","timestamp":"2026-01-15T10:01:44Z","trace_id":"trace-0052"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0053","service":"gateway","timestamp":"2026-01-15T10:01:46Z","trace_id":"trace-0053"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0054","service":"gateway","timestamp":"2026-01-15T10:01:48Z","trace_id":"trace-0054"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0055","service":"gateway","timestamp":"2026-01-15T10:01:50Z","trace_id":"trace-0055"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0056","service":"gateway","timestamp":"2026-01-15T10:01:52Z","trace_id":"trace-0056"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0057","service":"gateway","timestamp":"2026-01-15T10:01:54Z","trace_id":"trace-0057"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0058","service":"gateway","timestamp":"2026-01-15T10:01:56Z","trace_id":"trace-0058"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0059","service":"gateway","timestamp":"2026-01-15T10:01:58Z","trace_id":"trace-0059"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0060","service":"gateway","timestamp":"2026-01-15T10:02:00Z","trace_id":"trace-0060"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0061","service":"gateway","timestamp":"2026-01-15T10:02:02Z","trace_id":"trace-0061"}
+{"host":"edge-01","level":"warn","message":"upstream latency high","request_id":"req-0062","service":"gateway","timestamp":"2026-01-15T10:02:04Z","trace_id":"trace-0062"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0063","service":"gateway","timestamp":"2026-01-15T10:02:06Z","trace_id":"trace-0063"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0064","service":"gateway","timestamp":"2026-01-15T10:02:08Z","trace_id":"trace-0064"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0065","service":"gateway","timestamp":"2026-01-15T10:02:10Z","trace_id":"trace-0065"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0066","service":"gateway","timestamp":"2026-01-15T10:02:12Z","trace_id":"trace-0066"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0067","service":"gateway","timestamp":"2026-01-15T10:02:14Z","trace_id":"trace-0067"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0068","service":"gateway","timestamp":"2026-01-15T10:02:16Z","trace_id":"trace-0068"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0069","service":"gateway","timestamp":"2026-01-15T10:02:18Z","trace_id":"trace-0069"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0070","service":"gateway","timestamp":"2026-01-15T10:02:20Z","trace_id":"trace-0070"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0071","service":"gateway","timestamp":"2026-01-15T10:02:22Z","trace_id":"trace-0071"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0072","service":"gateway","timestamp":"2026-01-15T10:02:24Z","trace_id":"trace-0072"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0073","service":"gateway","timestamp":"2026-01-15T10:02:26Z","trace_id":"trace-0073"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0074","service":"gateway","timestamp":"2026-01-15T10:02:28Z","trace_id":"trace-0074"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0075","service":"gateway","timestamp":"2026-01-15T10:02:30Z","trace_id":"trace-0075"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0076","service":"gateway","timestamp":"2026-01-15T10:02:32Z","trace_id":"trace-0076"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0077","service":"gateway","timestamp":"2026-01-15T10:02:34Z","trace_id":"trace-0077"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0078","service":"gateway","timestamp":"2026-01-15T10:02:36Z","trace_id":"trace-0078"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0079","service":"gateway","timestamp":"2026-01-15T10:02:38Z","trace_id":"trace-0079"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0080","service":"gateway","timestamp":"2026-01-15T10:02:40Z","trace_id":"trace-0080"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0081","service":"gateway","timestamp":"2026-01-15T10:02:42Z","trace_id":"trace-0081"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0082","service":"gateway","timestamp":"2026-01-15T10:02:44Z","trace_id":"trace-0082"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0083","service":"gateway","timestamp":"2026-01-15T10:02:46Z","trace_id":"trace-0083"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0084","service":"gateway","timestamp":"2026-01-15T10:02:48Z","trace_id":"trace-0084"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0085","service":"gateway","timestamp":"2026-01-15T10:02:50Z","trace_id":"trace-0085"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0086","service":"gateway","timestamp":"2026-01-15T10:02:52Z","trace_id":"trace-0086"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0087","service":"gateway","timestamp":"2026-01-15T10:02:54Z","trace_id":"trace-0087"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0088","service":"gateway","timestamp":"2026-01-15T10:02:56Z","trace_id":"trace-0088"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0089","service":"gateway","timestamp":"2026-01-15T10:02:58Z","trace_id":"trace-0089"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0090","service":"gateway","timestamp":"2026-01-15T10:03:00Z","trace_id":"trace-0090"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0091","service":"gateway","timestamp":"2026-01-15T10:03:02Z","trace_id":"trace-0091"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0092","service":"gateway","timestamp":"2026-01-15T10:03:04Z","trace_id":"trace-0092"}
+{"host":"edge-01","level":"warn","message":"upstream latency high","request_id":"req-0093","service":"gateway","timestamp":"2026-01-15T10:03:06Z","trace_id":"trace-0093"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0094","service":"gateway","timestamp":"2026-01-15T10:03:08Z","trace_id":"trace-0094"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0095","service":"gateway","timestamp":"2026-01-15T10:03:10Z","trace_id":"trace-0095"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0096","service":"gateway","timestamp":"2026-01-15T10:03:12Z","trace_id":"trace-0096"}
+{"host":"edge-01","level":"info","message":"POST /checkout accepted","request_id":"req-0097","service":"gateway","timestamp":"2026-01-15T10:03:14Z","trace_id":"demo-trace-0001"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0098","service":"gateway","timestamp":"2026-01-15T10:03:16Z","trace_id":"trace-0098"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0099","service":"gateway","timestamp":"2026-01-15T10:03:18Z","trace_id":"trace-0099"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0100","service":"gateway","timestamp":"2026-01-15T10:03:20Z","trace_id":"trace-0100"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0101","service":"gateway","timestamp":"2026-01-15T10:03:22Z","trace_id":"trace-0101"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0102","service":"gateway","timestamp":"2026-01-15T10:03:24Z","trace_id":"trace-0102"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0103","service":"gateway","timestamp":"2026-01-15T10:03:26Z","trace_id":"trace-0103"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0104","service":"gateway","timestamp":"2026-01-15T10:03:28Z","trace_id":"trace-0104"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0105","service":"gateway","timestamp":"2026-01-15T10:03:30Z","trace_id":"trace-0105"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0106","service":"gateway","timestamp":"2026-01-15T10:03:32Z","trace_id":"trace-0106"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0107","service":"gateway","timestamp":"2026-01-15T10:03:34Z","trace_id":"trace-0107"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0108","service":"gateway","timestamp":"2026-01-15T10:03:36Z","trace_id":"trace-0108"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0109","service":"gateway","timestamp":"2026-01-15T10:03:38Z","trace_id":"trace-0109"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0110","service":"gateway","timestamp":"2026-01-15T10:03:40Z","trace_id":"trace-0110"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0111","service":"gateway","timestamp":"2026-01-15T10:03:42Z","trace_id":"trace-0111"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0112","service":"gateway","timestamp":"2026-01-15T10:03:44Z","trace_id":"trace-0112"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0113","service":"gateway","timestamp":"2026-01-15T10:03:46Z","trace_id":"trace-0113"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0114","service":"gateway","timestamp":"2026-01-15T10:03:48Z","trace_id":"trace-0114"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0115","service":"gateway","timestamp":"2026-01-15T10:03:50Z","trace_id":"trace-0115"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0116","service":"gateway","timestamp":"2026-01-15T10:03:52Z","trace_id":"trace-0116"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0117","service":"gateway","timestamp":"2026-01-15T10:03:54Z","trace_id":"trace-0117"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0118","service":"gateway","timestamp":"2026-01-15T10:03:56Z","trace_id":"trace-0118"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0119","service":"gateway","timestamp":"2026-01-15T10:03:58Z","trace_id":"trace-0119"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0120","service":"gateway","timestamp":"2026-01-15T10:04:00Z","trace_id":"trace-0120"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0121","service":"gateway","timestamp":"2026-01-15T10:04:02Z","trace_id":"trace-0121"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0122","service":"gateway","timestamp":"2026-01-15T10:04:04Z","trace_id":"trace-0122"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0123","service":"gateway","timestamp":"2026-01-15T10:04:06Z","trace_id":"trace-0123"}
+{"host":"edge-01","level":"warn","message":"upstream latency high","request_id":"req-0124","service":"gateway","timestamp":"2026-01-15T10:04:08Z","trace_id":"trace-0124"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0125","service":"gateway","timestamp":"2026-01-15T10:04:10Z","trace_id":"trace-0125"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0126","service":"gateway","timestamp":"2026-01-15T10:04:12Z","trace_id":"trace-0126"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0127","service":"gateway","timestamp":"2026-01-15T10:04:14Z","trace_id":"trace-0127"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0128","service":"gateway","timestamp":"2026-01-15T10:04:16Z","trace_id":"trace-0128"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0129","service":"gateway","timestamp":"2026-01-15T10:04:18Z","trace_id":"trace-0129"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0130","service":"gateway","timestamp":"2026-01-15T10:04:20Z","trace_id":"trace-0130"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0131","service":"gateway","timestamp":"2026-01-15T10:04:22Z","trace_id":"trace-0131"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0132","service":"gateway","timestamp":"2026-01-15T10:04:24Z","trace_id":"trace-0132"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0133","service":"gateway","timestamp":"2026-01-15T10:04:26Z","trace_id":"trace-0133"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0134","service":"gateway","timestamp":"2026-01-15T10:04:28Z","trace_id":"trace-0134"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0135","service":"gateway","timestamp":"2026-01-15T10:04:30Z","trace_id":"trace-0135"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0136","service":"gateway","timestamp":"2026-01-15T10:04:32Z","trace_id":"trace-0136"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0137","service":"gateway","timestamp":"2026-01-15T10:04:34Z","trace_id":"trace-0137"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0138","service":"gateway","timestamp":"2026-01-15T10:04:36Z","trace_id":"trace-0138"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0139","service":"gateway","timestamp":"2026-01-15T10:04:38Z","trace_id":"trace-0139"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0140","service":"gateway","timestamp":"2026-01-15T10:04:40Z","trace_id":"trace-0140"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0141","service":"gateway","timestamp":"2026-01-15T10:04:42Z","trace_id":"trace-0141"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0142","service":"gateway","timestamp":"2026-01-15T10:04:44Z","trace_id":"trace-0142"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0143","service":"gateway","timestamp":"2026-01-15T10:04:46Z","trace_id":"trace-0143"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0144","service":"gateway","timestamp":"2026-01-15T10:04:48Z","trace_id":"trace-0144"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0145","service":"gateway","timestamp":"2026-01-15T10:04:50Z","trace_id":"trace-0145"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0146","service":"gateway","timestamp":"2026-01-15T10:04:52Z","trace_id":"trace-0146"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0147","service":"gateway","timestamp":"2026-01-15T10:04:54Z","trace_id":"trace-0147"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0148","service":"gateway","timestamp":"2026-01-15T10:04:56Z","trace_id":"trace-0148"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0149","service":"gateway","timestamp":"2026-01-15T10:04:58Z","trace_id":"trace-0149"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0150","service":"gateway","timestamp":"2026-01-15T10:05:00Z","trace_id":"trace-0150"}
+{broken json line
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0151","service":"gateway","timestamp":"2026-01-15T10:05:02Z","trace_id":"trace-0151"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0152","service":"gateway","timestamp":"2026-01-15T10:05:04Z","trace_id":"trace-0152"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0153","service":"gateway","timestamp":"2026-01-15T10:05:06Z","trace_id":"trace-0153"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0154","service":"gateway","timestamp":"2026-01-15T10:05:08Z","trace_id":"trace-0154"}
+{"host":"edge-01","level":"warn","message":"upstream latency high","request_id":"req-0155","service":"gateway","timestamp":"2026-01-15T10:05:10Z","trace_id":"trace-0155"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0156","service":"gateway","timestamp":"2026-01-15T10:05:12Z","trace_id":"trace-0156"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0157","service":"gateway","timestamp":"2026-01-15T10:05:14Z","trace_id":"trace-0157"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0158","service":"gateway","timestamp":"2026-01-15T10:05:16Z","trace_id":"trace-0158"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0159","service":"gateway","timestamp":"2026-01-15T10:05:18Z","trace_id":"trace-0159"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0160","service":"gateway","timestamp":"2026-01-15T10:05:20Z","trace_id":"trace-0160"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0161","service":"gateway","timestamp":"2026-01-15T10:05:22Z","trace_id":"trace-0161"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0162","service":"gateway","timestamp":"2026-01-15T10:05:24Z","trace_id":"trace-0162"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0163","service":"gateway","timestamp":"2026-01-15T10:05:26Z","trace_id":"trace-0163"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0164","service":"gateway","timestamp":"2026-01-15T10:05:28Z","trace_id":"trace-0164"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0165","service":"gateway","timestamp":"2026-01-15T10:05:30Z","trace_id":"trace-0165"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0166","service":"gateway","timestamp":"2026-01-15T10:05:32Z","trace_id":"trace-0166"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0167","service":"gateway","timestamp":"2026-01-15T10:05:34Z","trace_id":"trace-0167"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0168","service":"gateway","timestamp":"2026-01-15T10:05:36Z","trace_id":"trace-0168"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0169","service":"gateway","timestamp":"2026-01-15T10:05:38Z","trace_id":"trace-0169"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0170","service":"gateway","timestamp":"2026-01-15T10:05:40Z","trace_id":"trace-0170"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0171","service":"gateway","timestamp":"2026-01-15T10:05:42Z","trace_id":"trace-0171"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0172","service":"gateway","timestamp":"2026-01-15T10:05:44Z","trace_id":"trace-0172"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0173","service":"gateway","timestamp":"2026-01-15T10:05:46Z","trace_id":"trace-0173"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0174","service":"gateway","timestamp":"2026-01-15T10:05:48Z","trace_id":"trace-0174"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0175","service":"gateway","timestamp":"2026-01-15T10:05:50Z","trace_id":"trace-0175"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0176","service":"gateway","timestamp":"2026-01-15T10:05:52Z","trace_id":"trace-0176"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0177","service":"gateway","timestamp":"2026-01-15T10:05:54Z","trace_id":"trace-0177"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0178","service":"gateway","timestamp":"2026-01-15T10:05:56Z","trace_id":"trace-0178"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0179","service":"gateway","timestamp":"2026-01-15T10:05:58Z","trace_id":"trace-0179"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0180","service":"gateway","timestamp":"2026-01-15T10:06:00Z","trace_id":"trace-0180"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0181","service":"gateway","timestamp":"2026-01-15T10:06:02Z","trace_id":"trace-0181"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0182","service":"gateway","timestamp":"2026-01-15T10:06:04Z","trace_id":"trace-0182"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0183","service":"gateway","timestamp":"2026-01-15T10:06:06Z","trace_id":"trace-0183"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0184","service":"gateway","timestamp":"2026-01-15T10:06:08Z","trace_id":"trace-0184"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0185","service":"gateway","timestamp":"2026-01-15T10:06:10Z","trace_id":"trace-0185"}
+{"host":"edge-01","level":"warn","message":"upstream latency high","request_id":"req-0186","service":"gateway","timestamp":"2026-01-15T10:06:12Z","trace_id":"trace-0186"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0187","service":"gateway","timestamp":"2026-01-15T10:06:14Z","trace_id":"trace-0187"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0188","service":"gateway","timestamp":"2026-01-15T10:06:16Z","trace_id":"trace-0188"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0189","service":"gateway","timestamp":"2026-01-15T10:06:18Z","trace_id":"trace-0189"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0190","service":"gateway","timestamp":"2026-01-15T10:06:20Z","trace_id":"trace-0190"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0191","service":"gateway","timestamp":"2026-01-15T10:06:22Z","trace_id":"trace-0191"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0192","service":"gateway","timestamp":"2026-01-15T10:06:24Z","trace_id":"trace-0192"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0193","service":"gateway","timestamp":"2026-01-15T10:06:26Z","trace_id":"trace-0193"}
+{"host":"edge-01","level":"info","message":"POST /checkout accepted","request_id":"req-0194","service":"gateway","timestamp":"2026-01-15T10:06:28Z","trace_id":"demo-trace-0001"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0195","service":"gateway","timestamp":"2026-01-15T10:06:30Z","trace_id":"trace-0195"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0196","service":"gateway","timestamp":"2026-01-15T10:06:32Z","trace_id":"trace-0196"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0197","service":"gateway","timestamp":"2026-01-15T10:06:34Z","trace_id":"trace-0197"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0198","service":"gateway","timestamp":"2026-01-15T10:06:36Z","trace_id":"trace-0198"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0199","service":"gateway","timestamp":"2026-01-15T10:06:38Z","trace_id":"trace-0199"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0200","service":"gateway","timestamp":"2026-01-15T10:06:40Z","trace_id":"trace-0200"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0201","service":"gateway","timestamp":"2026-01-15T10:06:42Z","trace_id":"trace-0201"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0202","service":"gateway","timestamp":"2026-01-15T10:06:44Z","trace_id":"trace-0202"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0203","service":"gateway","timestamp":"2026-01-15T10:06:46Z","trace_id":"trace-0203"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0204","service":"gateway","timestamp":"2026-01-15T10:06:48Z","trace_id":"trace-0204"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0205","service":"gateway","timestamp":"2026-01-15T10:06:50Z","trace_id":"trace-0205"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0206","service":"gateway","timestamp":"2026-01-15T10:06:52Z","trace_id":"trace-0206"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0207","service":"gateway","timestamp":"2026-01-15T10:06:54Z","trace_id":"trace-0207"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0208","service":"gateway","timestamp":"2026-01-15T10:06:56Z","trace_id":"trace-0208"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0209","service":"gateway","timestamp":"2026-01-15T10:06:58Z","trace_id":"trace-0209"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0210","service":"gateway","timestamp":"2026-01-15T10:07:00Z","trace_id":"trace-0210"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0211","service":"gateway","timestamp":"2026-01-15T10:07:02Z","trace_id":"trace-0211"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0212","service":"gateway","timestamp":"2026-01-15T10:07:04Z","trace_id":"trace-0212"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0213","service":"gateway","timestamp":"2026-01-15T10:07:06Z","trace_id":"trace-0213"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0214","service":"gateway","timestamp":"2026-01-15T10:07:08Z","trace_id":"trace-0214"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0215","service":"gateway","timestamp":"2026-01-15T10:07:10Z","trace_id":"trace-0215"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0216","service":"gateway","timestamp":"2026-01-15T10:07:12Z","trace_id":"trace-0216"}
+{"host":"edge-01","level":"warn","message":"upstream latency high","request_id":"req-0217","service":"gateway","timestamp":"2026-01-15T10:07:14Z","trace_id":"trace-0217"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0218","service":"gateway","timestamp":"2026-01-15T10:07:16Z","trace_id":"trace-0218"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0219","service":"gateway","timestamp":"2026-01-15T10:07:18Z","trace_id":"trace-0219"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0220","service":"gateway","timestamp":"2026-01-15T10:07:20Z","trace_id":"trace-0220"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0221","service":"gateway","timestamp":"2026-01-15T10:07:22Z","trace_id":"trace-0221"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0222","service":"gateway","timestamp":"2026-01-15T10:07:24Z","trace_id":"trace-0222"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0223","service":"gateway","timestamp":"2026-01-15T10:07:26Z","trace_id":"trace-0223"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0224","service":"gateway","timestamp":"2026-01-15T10:07:28Z","trace_id":"trace-0224"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0225","service":"gateway","timestamp":"2026-01-15T10:07:30Z","trace_id":"trace-0225"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0226","service":"gateway","timestamp":"2026-01-15T10:07:32Z","trace_id":"trace-0226"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0227","service":"gateway","timestamp":"2026-01-15T10:07:34Z","trace_id":"trace-0227"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0228","service":"gateway","timestamp":"2026-01-15T10:07:36Z","trace_id":"trace-0228"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0229","service":"gateway","timestamp":"2026-01-15T10:07:38Z","trace_id":"trace-0229"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0230","service":"gateway","timestamp":"2026-01-15T10:07:40Z","trace_id":"trace-0230"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0231","service":"gateway","timestamp":"2026-01-15T10:07:42Z","trace_id":"trace-0231"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0232","service":"gateway","timestamp":"2026-01-15T10:07:44Z","trace_id":"trace-0232"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0233","service":"gateway","timestamp":"2026-01-15T10:07:46Z","trace_id":"trace-0233"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0234","service":"gateway","timestamp":"2026-01-15T10:07:48Z","trace_id":"trace-0234"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0235","service":"gateway","timestamp":"2026-01-15T10:07:50Z","trace_id":"trace-0235"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0236","service":"gateway","timestamp":"2026-01-15T10:07:52Z","trace_id":"trace-0236"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0237","service":"gateway","timestamp":"2026-01-15T10:07:54Z","trace_id":"trace-0237"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0238","service":"gateway","timestamp":"2026-01-15T10:07:56Z","trace_id":"trace-0238"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0239","service":"gateway","timestamp":"2026-01-15T10:07:58Z","trace_id":"trace-0239"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0240","service":"gateway","timestamp":"2026-01-15T10:08:00Z","trace_id":"trace-0240"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0241","service":"gateway","timestamp":"2026-01-15T10:08:02Z","trace_id":"trace-0241"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0242","service":"gateway","timestamp":"2026-01-15T10:08:04Z","trace_id":"trace-0242"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0243","service":"gateway","timestamp":"2026-01-15T10:08:06Z","trace_id":"trace-0243"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0244","service":"gateway","timestamp":"2026-01-15T10:08:08Z","trace_id":"trace-0244"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0245","service":"gateway","timestamp":"2026-01-15T10:08:10Z","trace_id":"trace-0245"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0246","service":"gateway","timestamp":"2026-01-15T10:08:12Z","trace_id":"trace-0246"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0247","service":"gateway","timestamp":"2026-01-15T10:08:14Z","trace_id":"trace-0247"}
+{"host":"edge-01","level":"warn","message":"upstream latency high","request_id":"req-0248","service":"gateway","timestamp":"2026-01-15T10:08:16Z","trace_id":"trace-0248"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0249","service":"gateway","timestamp":"2026-01-15T10:08:18Z","trace_id":"trace-0249"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0250","service":"gateway","timestamp":"2026-01-15T10:08:20Z","trace_id":"trace-0250"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0251","service":"gateway","timestamp":"2026-01-15T10:08:22Z","trace_id":"trace-0251"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0252","service":"gateway","timestamp":"2026-01-15T10:08:24Z","trace_id":"trace-0252"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0253","service":"gateway","timestamp":"2026-01-15T10:08:26Z","trace_id":"trace-0253"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0254","service":"gateway","timestamp":"2026-01-15T10:08:28Z","trace_id":"trace-0254"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0255","service":"gateway","timestamp":"2026-01-15T10:08:30Z","trace_id":"trace-0255"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0256","service":"gateway","timestamp":"2026-01-15T10:08:32Z","trace_id":"trace-0256"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0257","service":"gateway","timestamp":"2026-01-15T10:08:34Z","trace_id":"trace-0257"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0258","service":"gateway","timestamp":"2026-01-15T10:08:36Z","trace_id":"trace-0258"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0259","service":"gateway","timestamp":"2026-01-15T10:08:38Z","trace_id":"trace-0259"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0260","service":"gateway","timestamp":"2026-01-15T10:08:40Z","trace_id":"trace-0260"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0261","service":"gateway","timestamp":"2026-01-15T10:08:42Z","trace_id":"trace-0261"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0262","service":"gateway","timestamp":"2026-01-15T10:08:44Z","trace_id":"trace-0262"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0263","service":"gateway","timestamp":"2026-01-15T10:08:46Z","trace_id":"trace-0263"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0264","service":"gateway","timestamp":"2026-01-15T10:08:48Z","trace_id":"trace-0264"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0265","service":"gateway","timestamp":"2026-01-15T10:08:50Z","trace_id":"trace-0265"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0266","service":"gateway","timestamp":"2026-01-15T10:08:52Z","trace_id":"trace-0266"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0267","service":"gateway","timestamp":"2026-01-15T10:08:54Z","trace_id":"trace-0267"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0268","service":"gateway","timestamp":"2026-01-15T10:08:56Z","trace_id":"trace-0268"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0269","service":"gateway","timestamp":"2026-01-15T10:08:58Z","trace_id":"trace-0269"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0270","service":"gateway","timestamp":"2026-01-15T10:09:00Z","trace_id":"trace-0270"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0271","service":"gateway","timestamp":"2026-01-15T10:09:02Z","trace_id":"trace-0271"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0272","service":"gateway","timestamp":"2026-01-15T10:09:04Z","trace_id":"trace-0272"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0273","service":"gateway","timestamp":"2026-01-15T10:09:06Z","trace_id":"trace-0273"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0274","service":"gateway","timestamp":"2026-01-15T10:09:08Z","trace_id":"trace-0274"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0275","service":"gateway","timestamp":"2026-01-15T10:09:10Z","trace_id":"trace-0275"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0276","service":"gateway","timestamp":"2026-01-15T10:09:12Z","trace_id":"trace-0276"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0277","service":"gateway","timestamp":"2026-01-15T10:09:14Z","trace_id":"trace-0277"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0278","service":"gateway","timestamp":"2026-01-15T10:09:16Z","trace_id":"trace-0278"}
+{"host":"edge-01","level":"warn","message":"upstream latency high","request_id":"req-0279","service":"gateway","timestamp":"2026-01-15T10:09:18Z","trace_id":"trace-0279"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0280","service":"gateway","timestamp":"2026-01-15T10:09:20Z","trace_id":"trace-0280"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0281","service":"gateway","timestamp":"2026-01-15T10:09:22Z","trace_id":"trace-0281"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0282","service":"gateway","timestamp":"2026-01-15T10:09:24Z","trace_id":"trace-0282"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0283","service":"gateway","timestamp":"2026-01-15T10:09:26Z","trace_id":"trace-0283"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0284","service":"gateway","timestamp":"2026-01-15T10:09:28Z","trace_id":"trace-0284"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0285","service":"gateway","timestamp":"2026-01-15T10:09:30Z","trace_id":"trace-0285"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0286","service":"gateway","timestamp":"2026-01-15T10:09:32Z","trace_id":"trace-0286"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0287","service":"gateway","timestamp":"2026-01-15T10:09:34Z","trace_id":"trace-0287"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0288","service":"gateway","timestamp":"2026-01-15T10:09:36Z","trace_id":"trace-0288"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0289","service":"gateway","timestamp":"2026-01-15T10:09:38Z","trace_id":"trace-0289"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0290","service":"gateway","timestamp":"2026-01-15T10:09:40Z","trace_id":"trace-0290"}
+{"host":"edge-01","level":"info","message":"POST /checkout accepted","request_id":"req-0291","service":"gateway","timestamp":"2026-01-15T10:09:42Z","trace_id":"demo-trace-0001"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0292","service":"gateway","timestamp":"2026-01-15T10:09:44Z","trace_id":"trace-0292"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0293","service":"gateway","timestamp":"2026-01-15T10:09:46Z","trace_id":"trace-0293"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0294","service":"gateway","timestamp":"2026-01-15T10:09:48Z","trace_id":"trace-0294"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0295","service":"gateway","timestamp":"2026-01-15T10:09:50Z","trace_id":"trace-0295"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0296","service":"gateway","timestamp":"2026-01-15T10:09:52Z","trace_id":"trace-0296"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0297","service":"gateway","timestamp":"2026-01-15T10:09:54Z","trace_id":"trace-0297"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0298","service":"gateway","timestamp":"2026-01-15T10:09:56Z","trace_id":"trace-0298"}
+{"host":"edge-01","level":"info","message":"GET /items 200","request_id":"req-0299","service":"gateway","timestamp":"2026-01-15T10:09:58Z","trace_id":"trace-0299"}
+```
+
+## demo-out/sanitized/inventory.log.gz
+
+_Binary file omitted (7170 bytes)._
+
+## demo-out/sanitized/payments.log
+
+```log
+2026-01-15T10:01:00Z [payments] INFO service started
+2026-01-15T10:02:00Z [payments] INFO charge attempt trace_id=demo-trace-0001
+2026-01-15T10:10:00Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0001
+2026-01-15T10:10:15Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0101
+2026-01-15T10:10:30Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0102
+2026-01-15T10:10:45Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0103
+2026-01-15T10:11:00Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0104
+2026-01-15T10:11:15Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0105
+2026-01-15T10:11:30Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0106
+2026-01-15T10:11:45Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0107
+2026-01-15T10:12:00Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0108
+2026-01-15T10:12:15Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0109
+2026-01-15T10:12:30Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0110
+2026-01-15T10:12:45Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0111
+2026-01-15T10:13:00Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0112
+2026-01-15T10:13:15Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0113
+2026-01-15T10:13:30Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0114
+2026-01-15T10:13:45Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0115
+2026-01-15T10:14:00Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0116
+2026-01-15T10:14:15Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0117
+2026-01-15T10:14:30Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0118
+2026-01-15T10:14:45Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0119
+2026-01-15T10:15:00Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0120
+2026-01-15T10:15:15Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0121
+2026-01-15T10:15:30Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0122
+2026-01-15T10:15:45Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0123
+2026-01-15T10:16:00Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0124
+2026-01-15T10:16:15Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0125
+2026-01-15T10:16:30Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0126
+2026-01-15T10:16:45Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0127
+2026-01-15T10:17:00Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0128
+2026-01-15T10:17:15Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0129
+2026-01-15T10:17:30Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0130
+2026-01-15T10:17:45Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0131
+2026-01-15T10:18:00Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0132
+2026-01-15T10:18:15Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0133
+2026-01-15T10:18:30Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0134
+2026-01-15T10:18:45Z [payments] ERROR payment gateway timeout after 3000 ms trace_id=demo-trace-0135
+2026-01-15T10:19:00Z [payments] ERROR payment gateway timeout after 3500 ms trace_id=demo-trace-0136
+2026-01-15T10:19:15Z [payments] ERROR payment gateway timeout after 4000 ms trace_id=demo-trace-0137
+2026-01-15T10:19:30Z [payments] ERROR payment gateway timeout after 4500 ms trace_id=demo-trace-0138
+2026-01-15T10:19:45Z [payments] ERROR payment gateway timeout after 5000 ms trace_id=demo-trace-0139
+2026-01-15T10:20:00Z [payments] ERROR login failed password=[REDACTED] user=demo-user
+2026-01-15T10:21:00Z [payments] INFO recovered, circuit breaker half-open
+```
+
 ## deny.toml
 
 ```toml
@@ -2558,6 +4143,186 @@ highlight = "all"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = []
+```
+
+## examples/demo_data.rs
+
+```rust
+//! Deterministic multi-service demo dataset generator for the
+//! portfolio showcase (see PORTFOLIO_DEMO_GUIDE.md).
+//!
+//! Produces, into the output directory (default ./demo-logs):
+//!   gateway.jsonl   JSON Lines from the API gateway
+//!   payments.log    plain-text payments service (incl. an error burst)
+//!   auth.logfmt     logfmt auth service
+//!   inventory.log.gz gzip-compressed plain logs
+//!
+//! Story: a checkout request (trace demo-trace-0001) flows
+//! gateway → checkout → payments, where payments times out repeatedly
+//! (a 5-minute error burst = candidate incident window). Contains
+//! planted *fake* secrets (password=hunter2-test etc.) solely to
+//! demonstrate redaction, plus a few malformed lines. No real data.
+
+use std::io::Write;
+use std::path::PathBuf;
+
+fn ts(offset_secs: u64) -> String {
+    // Base 2026-01-15T10:00:00Z + offset seconds (same day, < 2h used).
+    let s = 10 * 3600 + offset_secs;
+    format!(
+        "2026-01-15T{:02}:{:02}:{:02}Z",
+        (s / 3600) % 24,
+        (s / 60) % 60,
+        s % 60
+    )
+}
+
+fn main() {
+    let out = PathBuf::from(
+        std::env::args()
+            .nth(1)
+            .unwrap_or_else(|| "demo-logs".to_string()),
+    );
+    std::fs::create_dir_all(&out).unwrap();
+
+    // --- gateway.jsonl -------------------------------------------------
+    {
+        let mut w = std::io::BufWriter::new(
+            std::fs::File::create(out.join("gateway.jsonl")).unwrap(),
+        );
+        let mut t = 0u64;
+        for i in 0..300 {
+            let trace = if i % 97 == 0 {
+                "demo-trace-0001".to_string()
+            } else {
+                format!("trace-{i:04}")
+            };
+            let (lvl, msg) = if i % 97 == 0 {
+                ("info", "POST /checkout accepted")
+            } else if i % 31 == 0 {
+                ("warn", "upstream latency high")
+            } else {
+                ("info", "GET /items 200")
+            };
+            writeln!(
+                w,
+                "{{\"timestamp\":\"{}\",\"level\":\"{}\",\"message\":\"{}\",\"service\":\"gateway\",\"host\":\"edge-01\",\"trace_id\":\"{}\",\"request_id\":\"req-{:04}\"}}",
+                ts(t),
+                lvl,
+                msg,
+                trace,
+                i
+            )
+            .unwrap();
+            t += 2;
+            if i == 150 {
+                writeln!(w, "{{broken json line").unwrap();
+            }
+        }
+        w.flush().unwrap();
+    }
+
+    // --- payments.log (plain) with error burst -------------------------
+    {
+        let mut w =
+            std::io::BufWriter::new(std::fs::File::create(out.join("payments.log")).unwrap());
+        writeln!(w, "2026-01-15T10:01:00Z [payments] INFO service started").unwrap();
+        writeln!(
+            w,
+            "2026-01-15T10:02:00Z [payments] INFO charge attempt trace_id=demo-trace-0001"
+        )
+        .unwrap();
+        // 40 timeout errors within 10 minutes -> incident window (300s buckets).
+        for i in 0..40 {
+            let off = 600 + i * 15;
+            writeln!(
+                w,
+                "{} [payments] ERROR payment gateway timeout after {} ms trace_id=demo-trace-{}",
+                ts(off),
+                3000 + (i % 5) * 500,
+                if i == 0 { "0001".to_string() } else { format!("{:04}", 100 + i) }
+            )
+            .unwrap();
+        }
+        writeln!(
+            w,
+            "2026-01-15T10:20:00Z [payments] ERROR login failed password=hunter2-test user=demo-user"
+        )
+        .unwrap();
+        writeln!(
+            w,
+            "2026-01-15T10:21:00Z [payments] INFO recovered, circuit breaker half-open"
+        )
+        .unwrap();
+        w.flush().unwrap();
+    }
+
+    // --- auth.logfmt -----------------------------------------------------
+    {
+        let mut w =
+            std::io::BufWriter::new(std::fs::File::create(out.join("auth.logfmt")).unwrap());
+        let mut t = 120u64;
+        for i in 0..200 {
+            let (lvl, msg) = if i % 53 == 0 {
+                ("error", "token validation failed")
+            } else {
+                ("info", "user session ok")
+            };
+            let trace = if i == 0 {
+                "demo-trace-0001".to_string()
+            } else {
+                format!("trace-{:04}", i * 3 % 300)
+            };
+            writeln!(
+                w,
+                "ts={} level={} msg=\"{}\" service=auth host=idp-01 trace_id={}",
+                ts(t),
+                lvl,
+                msg,
+                trace
+            )
+            .unwrap();
+            t += 3;
+        }
+        writeln!(
+            w,
+            "ts=2026-01-15T10:05:00Z level=info msg=\"oauth callback\" service=auth api_key=demo-secret-key-12345"
+        )
+        .unwrap();
+        writeln!(
+            w,
+            "ts=2026-01-15T10:06:00Z level=info msg=\"Authorization: Bearer demo-token-abcdef123456\" service=auth"
+        )
+        .unwrap();
+        writeln!(w, "{{malformed logfmt line").unwrap();
+        w.flush().unwrap();
+    }
+
+    // --- inventory.log.gz -------------------------------------------------
+    {
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        let f = std::fs::File::create(out.join("inventory.log.gz")).unwrap();
+        let mut gz = GzEncoder::new(f, Compression::fast());
+        for i in 0..120 {
+            let off = 180 + i * 4;
+            writeln!(
+                gz,
+                "{} [inventory] INFO stock check sku-{} ok",
+                ts(off),
+                i % 40
+            )
+            .unwrap();
+        }
+        gz.finish().unwrap();
+    }
+
+    println!(
+        "demo dataset written to {} (gateway.jsonl, payments.log, auth.logfmt, inventory.log.gz)",
+        out.display()
+    );
+    println!("story trace: demo-trace-0001 (gateway -> payments timeout burst)");
+}
 ```
 
 ## examples/generate.rs
@@ -2887,6 +4652,107 @@ published + checksum-verified, branch protection + PVR enabled.
    GenerateConsoleCtrlEvent in its own process group).
 6. Docs + version bump (feature → minor: **0.3.0**), regenerated
    `all_project_sift.md`, tagged release with verified assets.
+```
+
+## FINAL_PUBLIC_RELEASE_REPORT.md
+
+```markdown
+# Sift — Final Public Release Report (v0.3.2)
+
+**Date:** 2026-12-13 · **Repo:** https://github.com/mohamedatr1/Sift (public)
+**Baseline:** v0.3.1 (`19e572d` code, released & checksum-verified)
+**Method:** independent re-inspection of source, manifests, workflows
+and docs; fresh executions. Prior green reports were not trusted.
+
+## 1. Documentation / version inconsistencies found & fixed
+
+| # | Inconsistency | Fix |
+|---|---|---|
+| V-1 | README claimed "current release: 0.2.x" while v0.3.0/v0.3.1 existed | → 0.3.x with Releases link |
+| V-2 | PERFORMANCE.md environment table still said "Sift 0.1.0" | → 0.3.1 closure reproduction, original rows labeled |
+| V-3 | Test/E2E counts stale in several docs (65 tests / 33 checks) | Swept: 103 tests + 1 ignored, 37-check battery (TESTING.md, VERIFICATION_REPORT addendum, PROJECT_PLAN, CHANGELOG) |
+| V-4 | Exit-code docs lacked 130 | FORMAT_SPEC §7, README, ARCHITECTURE, doctor output all updated in the shutdown round; re-verified consistent here |
+
+Historical figures in FINAL_RELEASE_REPORT.md / VERIFICATION_REPORT.md
+body sections are intentionally preserved as dated records;
+addenda mark superseded values explicitly.
+
+## 2. Graceful shutdown review
+
+- **Unix (VERIFIED):** subprocess SIGINT test (kill -INT → exit 130,
+  empty stdout, "interrupted" diagnostic) runs in CI on Linux/macOS.
+- **Windows (PARTIALLY VERIFIED):** the subprocess Ctrl-C test remains
+  `#[ignore]`d with an AllocConsole attempt added. Evidence gathered
+  this round: in this agent harness, synthetic Ctrl-C events do not
+  reach handlers (isolated ctrlc probe also silent), while library-level
+  cancellation tests run green on Windows CI and the mechanics are
+  identical code paths. In a real interactive terminal the handler is
+  installed by `ctrlc` (SetConsoleCtrlHandler) before argument parsing.
+  Manual check: run a long `sift scan`, press Ctrl-C → exit 130.
+- **Grace timing (VERIFIED):** monotonic `Instant` base (v0.3.1 fix);
+  wall-clock changes cannot affect expiry. Semantics: 1st signal →
+  stop scheduling + grace window; 2nd signal → immediate abort.
+
+## 3. Release workflow review
+
+| Gate | State |
+|---|---|
+| cargo-deny advisories (vuln + unmaintained) | required step, fails release on findings ✔ |
+| cargo test (release profile, **added this round** before build) | mandatory ✔ |
+| `--locked` builds | ✔ |
+| SBOM (CycloneDX via cargo-sbom) | ✔ per-target, checksummed |
+| Per-target SHA256SUMS | ✔ (race fixed in 0.2.x round) |
+| Action versions | checkout v7, upload-artifact v7, action-gh-release v3, install-action for llvm-cov/deny (verified working; cargo-sbom via `cargo install` after a ref failure — documented) |
+| Restricted-action/permission scope | workflow `contents: write` only where needed ✔ |
+
+## 4. Artifact signing — BLOCKED (owner-only)
+
+No signing credentials/infrastructure exist in this environment, so
+**no signature is claimed**. Releases carry SHA-256 checksums + SBOMs.
+Owner unblock path (documented in REMAINING_RISKS.md): generate a
+cosign keypair (or minisign), store the private key outside the repo,
+add `COSIGN_PASSWORD`/key secrets, and sign `dist/*` in the release
+workflow with `cosign sign-blob`. Until then this item stays BLOCKED.
+
+## 5. Actual binary verification
+
+- v0.3.1 assets (previous release): re-downloaded this round —
+  hashes matched (recorded in FINAL_RELEASE_REPORT.md §14).
+- v0.3.2 assets: downloaded after the release run; SHA-256 recomputed
+  locally and matched to `SHA256SUMS-<target>.txt`; downloaded Windows
+  binary executed (`sift 0.3.2`, `doctor` OK); clean-directory install
+  test (isolated folder, stripped environment) passed for scan/bundle/verify.
+
+## 6. Portfolio demonstration
+
+`examples/demo_data.rs` + `scripts/demo.ps1` / `scripts/demo.sh` +
+`PORTFOLIO_DEMO_GUIDE.md`: deterministic multi-service dataset
+(JSONL/logfmt/plain/gzip, malformed lines, planted fake secrets,
+cross-service trace). Executed end-to-end here: scan (668 records,
+2 malformed counted), payments query, cross-format correlation
+(5 structured matches + plain-text mentions), incident window
+(40-error burst), redaction (3 redactions, secrets absent — PASS),
+bundle + verify OK. First-run generator compile noted in guide.
+
+## 7. Classification summary
+
+| Criterion | Class |
+|---|---|
+| Builds (Windows-MSVC/Linux/macOS checks, MSRV 1.85) | VERIFIED |
+| Tests (103 + 1 ignored, E2E 37/37) | VERIFIED |
+| Graceful shutdown mechanics | VERIFIED |
+| Windows subprocess signal test | PARTIALLY VERIFIED (ignored; interactive-console manual check documented) |
+| Dependencies (audit + deny, zero exceptions) | VERIFIED |
+| Release assets + checksums + SBOM | VERIFIED (v0.3.2, see §5) |
+| Artifact signing | BLOCKED (owner keys) |
+| crates.io publication | BLOCKED (owner token) |
+
+## 8. Release decision
+
+**GO — v0.3.2 is the public release.** No functional code changes
+since v0.3.1 (release-gate strengthening, demo, docs). All mandatory
+gates pass on the tagged commit; assets verified after publication.
+Remaining items are owner credential actions, not engineering defects.
 ```
 
 ## FINAL_RELEASE_REPORT.md
@@ -4590,7 +6456,7 @@ different numbers; the methodology is the portable part.
 | Toolchain | rustc 1.100.1 stable, `x86_64-pc-windows-gnu`, MinGW-w64 GCC 16.2.0 linker (no MSVC on this box) |
 | Profile | release: `opt-level=3`, `lto=thin`, `codegen-units=1` |
 | Tools compared | ripgrep 16.0.0, jq 1.8.2 (both downloaded to `D:\tools`) |
-| Sift | 0.1.0, commit at time of run (see git log) |
+| Sift | 0.3.1 for the 2026-12-13 closure reproduction (original rows measured at 0.1.0; see closure subsection) |
 
 ## Criterion microbenchmarks (`cargo bench`)
 
@@ -4720,6 +6586,122 @@ structural claim and it reproduces across every run (27–29 MB at
 - **Allocation counts**: not profiled with a counting allocator;
   per-record parse times are the proxy.
 ```
+
+## PORTFOLIO_DEMO_GUIDE.md
+
+````markdown
+# Sift — Portfolio Demo Guide
+
+A reproducible, deterministic showcase of the Sift CLI on synthetic
+multi-service logs. No real customer data is used anywhere: the
+dataset is generated by `examples/demo_data.rs` with planted *fake*
+secrets (`hunter2-test`, `demo-secret-key-…`, `demo-token-…`) solely
+to demonstrate redaction.
+
+## Run it
+
+Prerequisites: the `sift` binary (release download or
+`cargo build --release`) and `cargo` (for the data generator example).
+
+```powershell
+# Windows (PowerShell)
+powershell -ExecutionPolicy Bypass -File scripts\demo.ps1
+```
+
+```bash
+# Linux / macOS
+bash scripts/demo.sh
+```
+
+The scripts resolve `sift` from `PATH`, else `target/release/`.
+First run compiles the generator example with Cargo (can take
+several minutes on a cold build cache); later runs reuse it and the
+demo itself completes in seconds. Outputs land in `demo-logs/`
+(generated, git-ignored) and `demo-out/` (`sanitized/`, `incident/`).
+
+## The dataset (`demo-logs/`)
+
+| File | Format | Contents |
+|---|---|---|
+| `gateway.jsonl` | JSON Lines | 300 edge requests; one carries trace `demo-trace-0001`; 1 malformed line |
+| `payments.log` | plain text | service start, checkout charge attempt, a 40-error timeout burst (10:10–10:20), one fake-password login failure, recovery |
+| `auth.logfmt` | logfmt | 200 session events (first shares `demo-trace-0001`), one fake `api_key=`, one `Authorization: Bearer …` line, 1 malformed line |
+| `inventory.log.gz` | gzip plain | 120 stock checks |
+
+## Walkthrough (actual captured output, Windows, sift 0.3.1)
+
+**1. doctor** — environment self-check (`os/arch`, cores, formats, exit codes).
+
+**3. scan** — the whole corpus at a glance:
+
+```
+records        : 668 (parsed 666, malformed 2, invalid-utf8 0, over-long 0)
+time range     : 2026-01-15T10:00:00Z .. 2026-01-15T10:21:00Z
+distinct traces: 299  requests: 300
+...
+Candidate incident windows (300s buckets, >= 5 errors; statistical grouping, not causal proof):
+  2026-01-15T10:10:00Z .. 2026-01-15T10:20:00Z  errors=40   payments=40
+```
+
+Malformed lines are *counted with reasons* (`invalid JSON`), never
+silently dropped or passed off as parsed.
+
+**5. query** — `--level error --service payments` returns the burst
+(JSONL shown, first 3 of 41 payments errors); plain-text service is
+parsed from the `[payments]` bracket.
+
+**6a. correlate** — `--trace-id demo-trace-0001` finds 5 structured
+events (4× gateway JSONL + 1× auth logfmt), timestamp-ordered.
+
+**6b. correlate by text** — `--text demo-trace-0001` finds the
+plain-text mentions in `payments.log` (trace ids inside free text
+aren't structured fields — an honest demonstration of parser limits).
+
+**7. incidents** — one candidate window: the 40-error payments burst.
+
+**8. redact** — with `examples/privacy.yaml`:
+
+```
+auth.logfmt  ... redactions=2
+payments.log ... redactions=1
+wrote 4 file(s) to demo-out/sanitized (3 redactions)
+PASS: no planted secret in sanitized output
+```
+
+Sources are byte-identical afterwards (the demo script's outputs are
+separate copies; `sift redact` never writes to the source tree).
+
+**9. bundle + verify** — a sanitized incident bundle (45 error
+events exported) with manifest + SHA-256 checksums:
+
+```
+bundle OK: demo-out/incident
+```
+
+Open `demo-out/incident/report.html` in any browser — standalone,
+script-free, fully escaped.
+
+## Things to notice
+
+- **Bounded everything**: try `sift scan demo-logs --max-cardinality 2`
+  and watch distributions fold into `__other__` with
+  `cardinality_overflow` set — totals are preserved, never silently lost.
+- **Graceful Ctrl-C**: run `sift scan` on a large directory and press
+  Ctrl-C — in-flight files get `--shutdown-timeout-ms` (default 5 s)
+  to finish, a second Ctrl-C aborts immediately, exit code is 130,
+  and no partial output is ever printed.
+- **Determinism**: re-running the demo produces identical scan/correlate
+  output (timings in `[0.04s]`-style brackets are the only variance,
+  and they're labeled as measured).
+
+## Full-scale verification
+
+For the heavyweight battery (2M records, gzip equivalence, chaos
+inputs, bounded-memory assertions): `scripts/verify-e2e.ps1`
+(37 checks). Benchmarks: `scripts/benchmark.ps1` / `.sh`.
+Evidence: `VERIFICATION_REPORT.md`, `FINAL_RELEASE_REPORT.md`,
+`FINAL_PUBLIC_RELEASE_REPORT.md`.
+````
 
 ## PROJECT_PLAN.md
 
@@ -4887,7 +6869,7 @@ MSRV build). Fully offline at runtime — no accounts, no telemetry.
 - CLI commands, flags, exit codes and JSON output schemas are stable
   within a major version (see FORMAT_SPEC.md); the library follows
   SemVer. Pre-1.0 releases may still adjust APIs in minor versions —
-  current release: **0.2.x**.
+  current release: **0.3.x** (see [Releases](https://github.com/mohamedatr1/Sift/releases)).
 - The latest release receives security fixes; older minors are
   best-effort. Report vulnerabilities via GitHub private vulnerability
   reporting (see SECURITY.md) rather than public issues.
@@ -5160,6 +7142,183 @@ else
   echo "jq: SKIPPED (not installed)"
 fi
 echo "Versions: rg=$(rg --version 2>/dev/null | head -1) jq=$(jq --version 2>/dev/null)"
+```
+
+## scripts/demo.ps1
+
+```powershell
+<#
+.SYNOPSIS
+  Portfolio demo: generates a deterministic multi-service dataset and
+  walks through scan -> query -> correlate -> incidents -> redact ->
+  bundle -> verify with Sift. All data is synthetic (planted fake
+  secrets only). See PORTFOLIO_DEMO_GUIDE.md.
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\demo.ps1
+#>
+$ErrorActionPreference = "Continue"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$env:RUSTUP_HOME = "D:\rustup"; $env:CARGO_HOME = "D:\cargo"
+$env:Path = "D:\cargo\bin;D:\tools\mingw64\bin;$env:Path"
+$logsDir = Join-Path $repoRoot "demo-logs"
+$outDir  = Join-Path $repoRoot "demo-out"
+
+function Resolve-Sift {
+  $cmd = Get-Command sift -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  $built = Join-Path $repoRoot "target\release\sift.exe"
+  if (Test-Path $built) { return $built }
+  return $null
+}
+$sift = Resolve-Sift
+if (-not $sift) {
+  Write-Host "sift binary not found on PATH or target/release - build it first: cargo build --release" -ForegroundColor Red
+  exit 1
+}
+Write-Host "== Sift portfolio demo ==" -ForegroundColor Cyan
+Write-Host "binary: $sift"
+
+function Step([string]$title, [scriptblock]$body) {
+  Write-Host "`n--- $title ---" -ForegroundColor Cyan
+  $sw = [System.Diagnostics.Stopwatch]::StartNew()
+  & $body
+  $sw.Stop()
+  Write-Host ("[{0:N2}s]" -f $sw.Elapsed.TotalSeconds) -ForegroundColor DarkGray
+}
+
+Push-Location $repoRoot
+try {
+  Step "1. doctor" { & $sift doctor | Select-Object -First 4 }
+
+  Step "2. generate deterministic demo dataset (examples/demo_data.rs)" {
+    if (Test-Path $logsDir) { Remove-Item -Recurse -Force $logsDir }
+    cargo run --quiet --release --example demo_data -- $logsDir
+    Get-ChildItem $logsDir -File | ForEach-Object { "  $($_.Name) ($($_.Length) bytes)" }
+  }
+
+  Step "3. scan (human summary)" { & $sift scan $logsDir }
+
+  Step "4. scan (JSON totals)" {
+    $j = (& $sift scan --format json $logsDir | ConvertFrom-Json)
+    "  total=$($j.total_records) parsed=$($j.parsed_records) malformed=$($j.malformed_records) distinct_traces=$($j.distinct_trace_ids)"
+  }
+
+  Step "5. query errors from payments" {
+    & $sift query $logsDir --level error --service payments --format jsonl --limit 3
+    "  (first 3 of the payments errors; plain-text service parsed from [payments])"
+  }
+
+  Step "6a. correlate structured trace demo-trace-0001 (jsonl + logfmt)" {
+    & $sift correlate $logsDir --trace-id demo-trace-0001 --context 0
+  }
+  Step "6b. same trace mentioned in plain-text payments lines (--text)" {
+    & $sift query $logsDir --text demo-trace-0001 --format jsonl
+  }
+
+  Step "7. incidents (candidate error-burst windows)" { & $sift incidents $logsDir }
+
+  Step "8. redact with examples/privacy.yaml (sources untouched)" {
+    if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
+    & $sift redact $logsDir --policy examples/privacy.yaml --output (Join-Path $outDir "sanitized")
+    $hits = @(Get-ChildItem (Join-Path $outDir "sanitized") -File |
+      Select-String -Pattern 'hunter2-test|demo-secret-key|demo-token')
+    if ($hits.Count -gt 0) { Write-Host "  FAIL: planted secret survived redaction" -ForegroundColor Red }
+    else { Write-Host "  PASS: no planted secret in sanitized output" -ForegroundColor Green }
+  }
+
+  Step "9. bundle + verify" {
+    & $sift bundle $logsDir --policy examples/privacy.yaml --output (Join-Path $outDir "incident")
+    & $sift verify-bundle (Join-Path $outDir "incident")
+    Get-ChildItem (Join-Path $outDir "incident") -File | ForEach-Object { "  $($_.Name)" }
+  }
+
+  Write-Host "`nDemo complete. Outputs in $outDir (sanitized/ + incident/). Re-run anytime; dataset is deterministic." -ForegroundColor Green
+} finally { Pop-Location }
+```
+
+## scripts/demo.sh
+
+```bash
+#!/usr/bin/env bash
+# Portfolio demo: deterministic multi-service dataset +
+# scan → query → correlate → incidents → redact → bundle → verify.
+# All data synthetic (planted fake secrets only). See PORTFOLIO_DEMO_GUIDE.md.
+set -u
+cd "$(dirname "$0")/.."
+
+if command -v sift >/dev/null 2>&1; then
+  SIFT=sift
+elif [ -x target/release/sift ]; then
+  SIFT=./target/release/sift
+elif [ -x target/release/sift.exe ]; then
+  SIFT=./target/release/sift.exe
+else
+  echo "sift binary not found — build it first: cargo build --release" >&2
+  exit 1
+fi
+
+LOGS=demo-logs
+OUT=demo-out
+
+step() {
+  echo
+  echo "--- $1 ---"
+  local start end
+  start=$(date +%s.%N)
+  shift
+  "$@"
+  end=$(date +%s.%N)
+  awk -v a="$start" -v b="$end" 'BEGIN{printf "[%.2fs]\n", b-a}'
+}
+
+echo "== Sift portfolio demo =="
+echo "binary: $SIFT"
+
+step "1. doctor" "$SIFT" doctor
+
+step "2. generate deterministic demo dataset (examples/demo_data.rs)" bash -c "
+  rm -rf $LOGS
+  cargo run --quiet --release --example demo_data -- $LOGS
+  ls -l $LOGS
+"
+
+step "3. scan (human summary)" "$SIFT" scan "$LOGS"
+
+step "4. scan (JSON totals)" bash -c "
+  $SIFT scan --format json $LOGS | grep -E '\"(total_records|parsed_records|malformed_records|distinct_trace_ids)\"'
+"
+
+step "5. query errors from payments" bash -c "
+  $SIFT query $LOGS --level error --service payments --format jsonl --limit 3
+  echo '  (first 3 of the payments errors; plain-text service parsed from [payments])'
+"
+
+step "6a. correlate structured trace demo-trace-0001 (jsonl + logfmt)" \
+  "$SIFT" correlate "$LOGS" --trace-id demo-trace-0001 --context 0
+
+step "6b. same trace mentioned in plain-text payments lines (--text)" \
+  "$SIFT" query "$LOGS" --text demo-trace-0001 --format jsonl
+
+step "7. incidents (candidate error-burst windows)" "$SIFT" incidents "$LOGS"
+
+step "8. redact with examples/privacy.yaml (sources untouched)" bash -c "
+  rm -rf $OUT
+  $SIFT redact $LOGS --policy examples/privacy.yaml --output $OUT/sanitized
+  if grep -rE 'hunter2-test|demo-secret-key|demo-token' $OUT/sanitized >/dev/null; then
+    echo '  FAIL: planted secret survived redaction'
+  else
+    echo '  PASS: no planted secret in sanitized output'
+  fi
+"
+
+step "9. bundle + verify" bash -c "
+  $SIFT bundle $LOGS --policy examples/privacy.yaml --output $OUT/incident
+  $SIFT verify-bundle $OUT/incident
+  ls $OUT/incident
+"
+
+echo
+echo "Demo complete. Outputs in $OUT (sanitized/ + incident/). Re-run anytime; dataset is deterministic."
 ```
 
 ## scripts/generate-all-project.ps1
@@ -13686,11 +15845,14 @@ fn subprocess_sigint_exits_130_without_partial_stdout() {
 /// In non-interactive harnesses (CI services, agent shells without a
 /// console) GenerateConsoleCtrlEvent succeeds but no handler runs —
 /// verified empirically (even an isolated ctrlc program does not
-/// fire there), while the identical flag mechanics are covered by
+/// fire there, including with an AllocConsole attempt in the test),
+/// while the identical flag mechanics are covered by
 /// the library-level tests above (which run on Windows CI) and the
 /// Unix subprocess test exercises the full signal→exit-130 path.
 /// Run manually in an interactive console:
 ///   cargo test --test shutdown subprocess_ctrl_c -- --ignored --nocapture
+/// (or run a long `sift scan` in a terminal and press Ctrl-C:
+/// expect exit 130 and no partial stdout.)
 #[cfg(windows)]
 #[test]
 #[ignore = "requires an interactive Windows console; see test docs"]
@@ -13701,6 +15863,11 @@ fn subprocess_ctrl_c_exits_130_without_partial_stdout() {
     // targeted CTRL_C_EVENT reaches only the child, not this test
     // process. CREATE_NEW_PROCESS_GROUP = 0x0000_0200.
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    // Ensure this test process has a console so SIGINT-style events
+    // can be generated for the child group. Returns 0 if a console
+    // already exists (fine) or on failure in console-less harnesses.
+    // SAFETY: AllocConsole has no arguments and no memory effects.
+    let _ = unsafe { windows_sys::Win32::System::Console::AllocConsole() };
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("big.jsonl");
     write_big_jsonl(&file, 2_000_000);

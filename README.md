@@ -112,7 +112,7 @@ MSRV build). Fully offline at runtime — no accounts, no telemetry.
 - CLI commands, flags, exit codes and JSON output schemas are stable
   within a major version (see FORMAT_SPEC.md); the library follows
   SemVer. Pre-1.0 releases may still adjust APIs in minor versions —
-  current release: **0.2.x**.
+  current release: **0.3.x** (see [Releases](https://github.com/mohamedatr1/Sift/releases)).
 - The latest release receives security fixes; older minors are
   best-effort. Report vulnerabilities via GitHub private vulnerability
   reporting (see SECURITY.md) rather than public issues.

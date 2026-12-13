@@ -35,6 +35,11 @@ jobs:
       - name: Verify dependency policy before release
         run: cargo deny check advisories
 
+      # Mandatory: the exact release-profile code must pass the full
+      # test suite on this platform before anything is published.
+      - name: Test (release profile)
+        run: cargo test --release --locked
+
       - name: Build release binary
         run: cargo build --release --locked --target ${{ matrix.target }}
 

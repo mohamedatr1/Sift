@@ -3,3 +3,5 @@
 /fuzz/Cargo.lock
 *.sift-tmp-*
 .DS_Store
+/demo-logs/
+/demo-out/

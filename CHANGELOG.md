@@ -4,6 +4,19 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.3.2] — 2026-12-13
+
+Public-release polish (see FINAL_PUBLIC_RELEASE_REPORT.md). No
+functional code changes since 0.3.1.
+
+### Changed
+
+- Release workflow now runs the full test suite (release profile) as
+  a mandatory gate before publishing artifacts.
+- Docs/version consistency pass; portfolio demo
+  (`examples/demo_data.rs`, `scripts/demo.ps1`, `scripts/demo.sh`,
+  `PORTFOLIO_DEMO_GUIDE.md`).
+
 ## [0.3.1] — 2026-12-13
 
 ### Fixed

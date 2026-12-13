@@ -13,7 +13,7 @@ different numbers; the methodology is the portable part.
 | Toolchain | rustc 1.100.1 stable, `x86_64-pc-windows-gnu`, MinGW-w64 GCC 16.2.0 linker (no MSVC on this box) |
 | Profile | release: `opt-level=3`, `lto=thin`, `codegen-units=1` |
 | Tools compared | ripgrep 16.0.0, jq 1.8.2 (both downloaded to `D:\tools`) |
-| Sift | 0.1.0, commit at time of run (see git log) |
+| Sift | 0.3.1 for the 2026-12-13 closure reproduction (original rows measured at 0.1.0; see closure subsection) |
 
 ## Criterion microbenchmarks (`cargo bench`)
 
