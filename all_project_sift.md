@@ -1,6 +1,6 @@
 # Sift â€” complete project (docs + codebase)
 
-Generated: 2026-12-13 02:03:28 +01:00 by scripts/generate-all-project.ps1
+Generated: 2026-12-13 02:19:14 +01:00 by scripts/generate-all-project.ps1
 Files included: 68 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
 
 ## Contents
@@ -3197,9 +3197,14 @@ prior greens treated as unproven and re-run).
   isolated directory with stripped environment ran
   doctor/scan/bundle/verify, exit 0.
 
-**Release decision (final closure): GO for v0.3.0.** Run IDs and
-asset verification are recorded in VERIFICATION_REPORT.md after
-the tagged release completes.
+**Release decision (final closure): GO for v0.3.0.** Execution
+record: shutdown commit `b6738b6` CI exposed a Cargo.toml
+section-ordering defect (dev-deps orphaned under the cfg(windows)
+table broke every Linux job); fixed in `fb957ef`, whose CI
+(49049022248) and Fuzz (49049022350) are **both success** — including
+MSRV, cross-target, coverage, and deny/audit jobs. Tag `v0.3.0` @
+`fb957ef` → Release run 49049922076; asset hashes verified after
+completion (recorded in VERIFICATION_REPORT.md).
 ```
 
 ## FORMAT_SPEC.md
