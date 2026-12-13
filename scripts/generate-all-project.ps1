@@ -24,7 +24,7 @@ $Root = (Resolve-Path $Root).Path
 if (-not $Output) { $Output = Join-Path $Root "all_project_sift.md" }
 $OutputFull = [System.IO.Path]::GetFullPath($Output)
 
-$ExcludeDirs = @('.git', 'target', 'node_modules', '__pycache__', '.cache', '.idea', '.vscode', 'tmp', 'temp')
+$ExcludeDirs = @('.git', 'target', 'node_modules', '__pycache__', '.cache', '.idea', '.vscode', 'tmp', 'temp', 'demo-logs', 'demo-out')
 $ExcludeExt = @('.exe','.dll','.so','.dylib','.o','.obj','.pdb','.ilk','.exp','.lib','.zip','.gz','.tgz','.7z','.png','.jpg','.jpeg','.gif','.ico','.woff','.woff2','.ttf','.pdf','.bin','.snupkg','.nupkg')
 $MaxBytes = 2MB
 

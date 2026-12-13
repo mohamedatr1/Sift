@@ -11,7 +11,8 @@ cd "$ROOT"
 
 # Directories never included (caches / build output / temp).
 PRUNE=( -name .git -o -name target -o -name node_modules -o -name __pycache__ \
-        -o -name .cache -o -name .idea -o -name .vscode -o -name tmp -o -name temp )
+        -o -name .cache -o -name .idea -o -name .vscode -o -name tmp -o -name temp \
+        -o -name demo-logs -o -name demo-out )
 
 mapfile -t FILES < <(find . -type d \( "${PRUNE[@]}" \) -prune -o -type f -print \
   | grep -v -x "./all_project_sift.md" | LC_ALL=C sort)
