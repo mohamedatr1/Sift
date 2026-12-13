@@ -55,19 +55,21 @@ fn grace_period_lets_inflight_file_finish() {
     // in-flight file completes, result is Ok and complete.
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("big.jsonl");
-    write_big_jsonl(&file, 60_000);
+    write_big_jsonl(&file, 400_000);
     let (inputs, _) = discover_inputs(&[file.display().to_string()], false).unwrap();
     let handle = Shutdown::new();
     let h2 = Arc::clone(&handle);
-    let opts = opts_with_shutdown(&handle, 60_000);
+    let opts = opts_with_shutdown(&handle, 600_000);
     let worker = std::thread::spawn(move || scan_inputs(&inputs, &opts));
-    std::thread::sleep(Duration::from_millis(20));
+    // Wait well past worker startup + first-file scheduling check so
+    // the request lands while the file is genuinely in flight.
+    std::thread::sleep(Duration::from_millis(250));
     h2.request();
     let report = worker
         .join()
         .unwrap()
         .expect("scan must complete within grace");
-    assert_eq!(report.parsed_records, 60_000);
+    assert_eq!(report.parsed_records, 400_000);
 }
 
 #[test]

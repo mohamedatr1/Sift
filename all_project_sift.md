@@ -1,6 +1,6 @@
 # Sift â€” complete project (docs + codebase)
 
-Generated: 2026-12-13 12:49:53 +01:00 by scripts/generate-all-project.ps1
+Generated: 2026-12-13 13:31:16 +01:00 by scripts/generate-all-project.ps1
 Files included: 68 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
 
 ## Contents
@@ -1716,7 +1716,7 @@ dependencies = [
 
 [[package]]
 name = "sift"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -13450,19 +13450,21 @@ fn grace_period_lets_inflight_file_finish() {
     // in-flight file completes, result is Ok and complete.
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("big.jsonl");
-    write_big_jsonl(&file, 60_000);
+    write_big_jsonl(&file, 400_000);
     let (inputs, _) = discover_inputs(&[file.display().to_string()], false).unwrap();
     let handle = Shutdown::new();
     let h2 = Arc::clone(&handle);
-    let opts = opts_with_shutdown(&handle, 60_000);
+    let opts = opts_with_shutdown(&handle, 600_000);
     let worker = std::thread::spawn(move || scan_inputs(&inputs, &opts));
-    std::thread::sleep(Duration::from_millis(20));
+    // Wait well past worker startup + first-file scheduling check so
+    // the request lands while the file is genuinely in flight.
+    std::thread::sleep(Duration::from_millis(250));
     h2.request();
     let report = worker
         .join()
         .unwrap()
         .expect("scan must complete within grace");
-    assert_eq!(report.parsed_records, 60_000);
+    assert_eq!(report.parsed_records, 400_000);
 }
 
 #[test]
