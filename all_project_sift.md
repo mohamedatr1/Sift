@@ -1,6 +1,6 @@
 # Sift â€” complete project (docs + codebase)
 
-Generated: 2026-12-13 01:52:10 +01:00 by scripts/generate-all-project.ps1
+Generated: 2026-12-13 02:03:28 +01:00 by scripts/generate-all-project.ps1
 Files included: 68 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
 
 ## Contents
@@ -2117,11 +2117,11 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 
 [dev-dependencies]
 criterion = "0.7"
+proptest = "1.5"
+tempfile = "3.10"
 
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
-proptest = "1.5"
-tempfile = "3.10"
 
 [[bench]]
 name = "benchmarks"

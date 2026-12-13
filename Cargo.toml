@@ -39,11 +39,11 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 
 [dev-dependencies]
 criterion = "0.7"
+proptest = "1.5"
+tempfile = "3.10"
 
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
-proptest = "1.5"
-tempfile = "3.10"
 
 [[bench]]
 name = "benchmarks"
