@@ -4,6 +4,24 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-13
+
+Graceful shutdown release (see FINAL_RELEASE_REPORT.md §14).
+
+### Added
+
+- **Graceful Ctrl-C/SIGINT/SIGTERM shutdown**: cooperative
+  cancellation across scan/query/correlate/redact/bundle. First
+  signal stops scheduling new files and grants a grace period
+  (`--shutdown-timeout-ms`, default 5000 ms) for in-flight files;
+  a second signal aborts immediately. Exit code **130**; nothing
+  partially published (stdout is emitted only on completion; file
+  outputs remain temp+rename atomic and temp files are cleaned up).
+
+### Changed
+
+- Exit-code table gains 130 (cancellation). No output-schema changes.
+
 ## [0.2.1] — 2026-12-13
 
 Final closure patch (see FINAL_RELEASE_REPORT.md closure addendum).

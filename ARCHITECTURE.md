@@ -133,6 +133,20 @@ value additionally capped at 4096 chars). Runtime overhead (regex
 automata, thread stacks) is fixed-cost and documented in
 PERFORMANCE.md measurements.
 
+## Graceful shutdown lifecycle
+
+`src/shutdown.rs` holds a `Shutdown` handle (atomics only; the signal
+handler installed via the `ctrlc` crate merely sets flags). The CLI
+installs handlers once at startup. Pipeline stages check the flag at
+batch boundaries (every 1024 records, between files, before bundle
+publication): scheduling stops on the first request, in-flight files
+continue until the grace timeout (`--shutdown-timeout-ms`, default
+5000 ms), and a second signal forces immediate abort. Cancellation
+returns `SiftError::Cancelled` (exit 130); because file outputs are
+temp-file + rename and stdout is emitted only on completion, a
+cancelled run publishes nothing and removes its temp files, leaving
+pre-existing outputs byte-identical.
+
 ## Determinism
 
 File discovery is sorted; distributions are sorted maps; top-errors

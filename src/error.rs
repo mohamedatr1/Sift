@@ -49,6 +49,11 @@ pub enum SiftError {
         /// Reason reported by the decoder.
         reason: String,
     },
+    /// User-requested shutdown (Ctrl-C / SIGINT / SIGTERM), delivered
+    /// through the cooperative cancellation checks. No partial output
+    /// is published on this path; exit code 130.
+    #[error("interrupted by user (no output published)")]
+    Cancelled,
 }
 
 impl SiftError {
@@ -62,6 +67,7 @@ impl SiftError {
         match self {
             SiftError::InvalidArgument(_) | SiftError::InvalidPolicy(_) => 2,
             SiftError::NoInputs(_) => 3,
+            SiftError::Cancelled => 130,
             _ => 1,
         }
     }

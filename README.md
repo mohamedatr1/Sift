@@ -72,6 +72,10 @@ multiple paths, gzip files (detected by magic bytes), and stdin via `-`.
   place, overwrite/input-overlap collisions are refused by default,
   symlinks are skipped in walks, and bundles carry a versioned manifest
   with SHA-256 checksums (`sift verify-bundle`).
+- **Graceful Ctrl-C**: SIGINT/SIGTERM stop scheduling new work,
+  in-flight files get a grace period (`--shutdown-timeout-ms`), a
+  second signal aborts immediately — exit code 130, nothing partial
+  ever published, temp files cleaned up.
 - **No unsafe Rust**: the core library is `#![forbid(unsafe_code)]`.
 - **Deterministic output**: stable schemas, sorted distributions,
   reproducible bundles/comments in [FORMAT_SPEC.md](FORMAT_SPEC.md).

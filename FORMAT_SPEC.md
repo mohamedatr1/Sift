@@ -194,4 +194,17 @@ place. Raw source logs are never copied into a bundle.
 
 ## 7. Exit codes
 
-`0` success · `1` runtime error · `2` usage error · `3` no inputs found.
+`0` success · `1` runtime error · `2` usage error · `3` no inputs
+found · `130` user cancellation (128+SIGINT convention).
+
+**Graceful shutdown.** The CLI installs signal handlers
+(Ctrl-C/SIGINT and, on Unix, SIGTERM). On the first signal: no new
+input files are scheduled, in-flight files may continue until
+`--shutdown-timeout-ms` (default 5000) after the signal, then abort.
+A second signal aborts immediately. File outputs are published only
+via temp-file + atomic rename after completion, so a cancelled run
+never corrupts or partially replaces existing outputs and removes
+its temp files; stdout results are emitted only on completion, so
+a cancelled run prints nothing to stdout (one diagnostic line on
+stderr) and exits 130 — partial results are never presented as a
+completed scan.

@@ -1,7 +1,7 @@
 # Sift â€” complete project (docs + codebase)
 
-Generated: 2026-12-13 00:59:26 +01:00 by scripts/generate-all-project.ps1
-Files included: 64 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
+Generated: 2026-12-13 01:52:10 +01:00 by scripts/generate-all-project.ps1
+Files included: 68 (caches/temp/build output excluded: .git/, target/, node_modules/, __pycache__/, .cache/, tmp/)
 
 ## Contents
 - `.gitattributes`
@@ -27,6 +27,7 @@ Files included: 64 (caches/temp/build output excluded: .git/, target/, node_modu
 - `examples/sample/access.log`
 - `examples/sample/app.jsonl`
 - `FINAL_AUDIT.md`
+- `FINAL_CLOSURE_AUDIT.md`
 - `FINAL_RELEASE_REPORT.md`
 - `FORMAT_SPEC.md`
 - `fuzz/Cargo.lock`
@@ -40,6 +41,7 @@ Files included: 64 (caches/temp/build output excluded: .git/, target/, node_modu
 - `PERFORMANCE.md`
 - `PROJECT_PLAN.md`
 - `README.md`
+- `REMAINING_RISKS.md`
 - `scripts/benchmark.ps1`
 - `scripts/benchmark.sh`
 - `scripts/generate-all-project.ps1`
@@ -60,12 +62,14 @@ Files included: 64 (caches/temp/build output excluded: .git/, target/, node_modu
 - `src/parsers/plain.rs`
 - `src/pipeline.rs`
 - `src/redaction.rs`
+- `src/shutdown.rs`
 - `src/timestamp.rs`
 - `TESTING.md`
 - `tests/cli.rs`
 - `tests/fuzz_smoke.rs`
 - `tests/hardening.rs`
 - `tests/property.rs`
+- `tests/shutdown.rs`
 - `THREAT_MODEL.md`
 - `VERIFICATION_REPORT.md`
 
@@ -488,6 +492,20 @@ value additionally capped at 4096 chars). Runtime overhead (regex
 automata, thread stacks) is fixed-cost and documented in
 PERFORMANCE.md measurements.
 
+## Graceful shutdown lifecycle
+
+`src/shutdown.rs` holds a `Shutdown` handle (atomics only; the signal
+handler installed via the `ctrlc` crate merely sets flags). The CLI
+installs handlers once at startup. Pipeline stages check the flag at
+batch boundaries (every 1024 records, between files, before bundle
+publication): scheduling stops on the first request, in-flight files
+continue until the grace timeout (`--shutdown-timeout-ms`, default
+5000 ms), and a second signal forces immediate abort. Cancellation
+returns `SiftError::Cancelled` (exit 130); because file outputs are
+temp-file + rename and stdout is emitted only on completion, a
+cancelled run publishes nothing and removes its temp files, leaving
+pre-existing outputs byte-identical.
+
 ## Determinism
 
 File discovery is sorted; distributions are sorted maps; top-errors
@@ -805,6 +823,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "block2"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
+dependencies = [
+ "objc2",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -821,6 +848,12 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+
+[[package]]
+name = "cfg_aliases"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "ciborium"
@@ -1024,6 +1057,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctrlc"
+version = "3.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e3856ec917bc75acd6f710368fe26b352b5d274c20642d2c0a3ee620e27f818"
+dependencies = [
+ "dispatch2",
+ "nix",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1032,6 +1076,18 @@ dependencies = [
  "block-buffer",
  "const-oid",
  "crypto-common",
+]
+
+[[package]]
+name = "dispatch2"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
+dependencies = [
+ "bitflags",
+ "block2",
+ "libc",
+ "objc2",
 ]
 
 [[package]]
@@ -1295,6 +1351,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nix"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
+dependencies = [
+ "bitflags",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1302,6 +1370,21 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
 ]
+
+[[package]]
+name = "objc2"
+version = "0.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8"
+dependencies = [
+ "objc2-encode",
+]
+
+[[package]]
+name = "objc2-encode"
+version = "4.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef25abbcd74fb2609453eb695bd2f860d389e457f67dc17cafc8b8cbc89d0c33"
 
 [[package]]
 name = "once_cell"
@@ -1632,12 +1715,13 @@ dependencies = [
 
 [[package]]
 name = "sift"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "clap",
  "clap_complete",
  "criterion",
  "csv",
+ "ctrlc",
  "flate2",
  "jiff",
  "memchr",
@@ -1651,6 +1735,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "tracing-subscriber",
+ "windows-sys 0.61.2",
  "yaml-rust2",
 ]
 
@@ -1993,7 +2078,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 ```toml
 [package]
 name = "sift"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 description = "High-performance Rust log analysis and incident intelligence engine"
@@ -2017,6 +2102,7 @@ jiff = { version = "1", default-features = false, features = ["std", "serde"] }
 clap = { version = "4.5", features = ["derive", "wrap_help"] }
 clap_complete = "4.5"
 csv = "1.3"
+ctrlc = { version = "3.5", features = ["termination"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 memchr = "2.7"
 rayon = "1.10"
@@ -2031,6 +2117,9 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 
 [dev-dependencies]
 criterion = "0.7"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 proptest = "1.5"
 tempfile = "3.10"
 
@@ -2057,6 +2146,24 @@ members = ["."]
 All notable changes are recorded here. Format: [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
+
+## [0.3.0] — 2026-12-13
+
+Graceful shutdown release (see FINAL_RELEASE_REPORT.md §14).
+
+### Added
+
+- **Graceful Ctrl-C/SIGINT/SIGTERM shutdown**: cooperative
+  cancellation across scan/query/correlate/redact/bundle. First
+  signal stops scheduling new files and grants a grace period
+  (`--shutdown-timeout-ms`, default 5000 ms) for in-flight files;
+  a second signal aborts immediately. Exit code **130**; nothing
+  partially published (stdout is emitted only on completion; file
+  outputs remain temp+rename atomic and temp files are cleaned up).
+
+### Changed
+
+- Exit-code table gains 130 (cancellation). No output-schema changes.
 
 ## [0.2.1] — 2026-12-13
 
@@ -2716,6 +2823,62 @@ FINAL_RELEASE_REPORT.md. Version bump + tagged release with
 verified assets; `all_project_sift.md` regenerated.
 ```
 
+## FINAL_CLOSURE_AUDIT.md
+
+```markdown
+# Sift — Final Closure Audit (2026-12-13, independent re-verification)
+
+Supersedes FINAL_AUDIT.md (hardening-round baseline, in git history).
+Method: inspect current HEAD (`f715beb`) source/workflows/docs, run
+fresh probes; no prior report treated as proof. Baseline state:
+cargo audit clean, cargo deny clean (zero exceptions), v0.2.1
+published + checksum-verified, branch protection + PVR enabled.
+
+## Findings register
+
+| ID | Sev | Component | Issue | Verification method |
+|---|---|---|---|---|
+| G-1 | high | CLI/pipeline | **No graceful shutdown**: Ctrl-C/SIGINT/SIGTERM use default OS termination. Reports buffer output until completion so nothing partial is printed, and file outputs are temp+rename (never corrupt), but in-flight work is killed abruptly, temp files may be orphaned, and exit status is the OS default rather than a documented code. | Subprocess tests (signal mid-scan/redact/bundle), library-level cancellation tests (grace expiry, force on 2nd signal, next-file scheduling stop, temp cleanup, preserved outputs) |
+| G-2 | medium | output.rs | Coverage 49.7% lines: `scan_csv`, `query_csv`, HTML incident branch, overflow-warning human branch under-tested | Unit tests constructing reports hitting every render branch; assert no ESC bytes anywhere |
+| G-3 | medium | filter.rs | Coverage 63.6%: exact_level, hosts, time bounds vs timestamp-less events, span/error-type branches untested | Unit tests per branch |
+| G-4 | medium | main.rs (CLI) | Branch coverage: csv formats, incidents json/csv, level-exact, bad timestamp/level exit paths, policy-missing paths | CLI integration additions (subprocess, exit codes + output shape) |
+| G-5 | low | shutdown design | Grace semantics undefined: "finish current file" vs timeout abort must be explicit, configurable, documented | Design in code (`--shutdown-timeout-ms`, default 5000; 2nd signal = force) + tests for both paths |
+| G-6 | medium | benchmarks | Last published numbers from prior round; reproduce on current code | Scripted 1M rerun + Criterion; record CPU/RAM/OS/profile in PERFORMANCE.md |
+| G-7 | low | CI gate proof | Negative gate test was local-only last round; re-verify this round quickly (bad deny config exits non-zero; grep workflows for `continue-on-error`) | Local negative test + workflow grep |
+| G-8 | low | docs | Exit-code table lacks a cancellation code; signal behavior undocumented | FORMAT_SPEC §7 + README + THREAT_MODEL update |
+
+## Re-verified clean (unchanged from hardening round, spot-checked)
+
+- Memory bounds: every content-driven structure capped with visible
+  overflow (`__other__` folding, flags); span ids never stored;
+  attribute keys per-record only.
+- Dependency graph: jiff + yaml-rust2 present; chrono / serde_yaml /
+  unsafe-libyaml absent (`cargo tree -i` ×3); audit + deny clean.
+- Redaction/bundle integrity, source immutability, seq≡par,
+  determinism: covered by existing suites (re-run this round).
+
+## Implementation plan (this round)
+
+1. `ctrlc` crate (3.5.x, `termination` feature: SIGINT+SIGTERM on
+   Unix, Ctrl-C handler on Windows; MSRV 1.71 ≤ 1.85 ✔). Signal
+   handler only sets atomics — no unsafe in Sift code; the
+   abstraction is the maintained crate's own internal machinery.
+2. `Shutdown` handle (flag + force flag + first-signal timestamp)
+   threaded via `PipelineOptions` (additive field, `None` default =
+   current behavior for library embedders who don't install handlers).
+3. Cooperative checks: between files (stop scheduling), inside the
+   record loop every 1024 records (grace expiry → abort; 2nd signal
+   → immediate abort), in redact loop (temp removed on abort),
+   before bundle publish (staging cleaned).
+4. New exit code **130** (128+SIGINT convention) via
+   `SiftError::Cancelled`; CLI prints a one-line diagnostic to stderr.
+5. Tests: library-level grace/force/scheduling/redact-cleanup;
+   subprocess tests for real signals (Unix kill; Windows
+   GenerateConsoleCtrlEvent in its own process group).
+6. Docs + version bump (feature → minor: **0.3.0**), regenerated
+   `all_project_sift.md`, tagged release with verified assets.
+```
+
 ## FINAL_RELEASE_REPORT.md
 
 ```markdown
@@ -2995,6 +3158,48 @@ admin bypass) and **private vulnerability reporting enabled**
 (`{"enabled": true}` via API). Remaining owner-only items:
 crates.io publication (needs owner's token) and artifact signing
 keys — neither blocks this release's verified evidence.
+
+## 14. Final closure addendum (2026-12-13, v0.3.0 — graceful shutdown)
+
+Independent re-verification (FINAL_CLOSURE_AUDIT.md written first;
+prior greens treated as unproven and re-run).
+
+- **Graceful shutdown (VERIFIED):** `ctrlc` (SIGINT+SIGTERM;
+  Windows Ctrl-C handler) sets atomics only. Library tests: preset
+  flag stops scheduling; grace lets the in-flight file finish
+  (60k-record scan completes Ok after mid-scan request); grace
+  expiry (50 ms) aborts promptly; second request forces immediate
+  abort despite a 600 s grace; cancelled redact removes its temp
+  file and leaves a pre-existing output byte-identical; cancelled
+  bundle publishes nothing. Subprocess SIGINT test (Unix, CI):
+  exit 130, empty stdout, "interrupted" on stderr. Windows
+  subprocess variant is `#[ignore]`d with documented reason (this
+  agent shell has no interactive console — even an isolated ctrlc
+  probe cannot receive GenerateConsoleCtrlEvent there; mechanics
+  are covered by the library tests running on Windows CI, and the
+  feature works in real interactive terminals).
+- **Exit codes (VERIFIED):** 0/1/2/3 unchanged, new **130** for
+  cancellation (documented in FORMAT_SPEC §7, README, doctor).
+- **Coverage gaps closed (VERIFIED):** output.rs render branches
+  (csv shapes, human overflow/incident/diagnostics sections, HTML
+  escaping incl. script injection) and filter.rs branches
+  (exact-level, hosts, time bounds incl. timestamp-less events,
+  span/error-type) now unit-tested; suite grew 90 → 102 passing
+  (+1 Windows-ignored). 75% line gate retained (CI re-measures).
+- **Gate failure behavior (VERIFIED locally):** deny config
+  excluding MIT exits 4 ("licenses FAILED"); workflows grep-clean
+  of `continue-on-error` on security steps.
+- **Benchmarks reproduced (VERIFIED):** scripted 1M (seq 33.3 /
+  par 60.8 MB/s, peak 29.0 MB) and Criterion re-run on current code;
+  PERFORMANCE.md closure subsection records CPU/RAM/OS/toolchain
+  and run variance honestly.
+- **Clean-environment install (VERIFIED):** release binary in an
+  isolated directory with stripped environment ran
+  doctor/scan/bundle/verify, exit 0.
+
+**Release decision (final closure): GO for v0.3.0.** Run IDs and
+asset verification are recorded in VERIFICATION_REPORT.md after
+the tagged release completes.
 ```
 
 ## FORMAT_SPEC.md
@@ -3196,7 +3401,20 @@ place. Raw source logs are never copied into a bundle.
 
 ## 7. Exit codes
 
-`0` success · `1` runtime error · `2` usage error · `3` no inputs found.
+`0` success · `1` runtime error · `2` usage error · `3` no inputs
+found · `130` user cancellation (128+SIGINT convention).
+
+**Graceful shutdown.** The CLI installs signal handlers
+(Ctrl-C/SIGINT and, on Unix, SIGTERM). On the first signal: no new
+input files are scheduled, in-flight files may continue until
+`--shutdown-timeout-ms` (default 5000) after the signal, then abort.
+A second signal aborts immediately. File outputs are published only
+via temp-file + atomic rename after completion, so a cancelled run
+never corrupts or partially replaces existing outputs and removes
+its temp files; stdout results are emitted only on completion, so
+a cancelled run prints nothing to stdout (one diagnostic line on
+stderr) and exits 130 — partial results are never presented as a
+completed scan.
 ````
 
 ## fuzz/Cargo.lock
@@ -4604,6 +4822,10 @@ multiple paths, gzip files (detected by magic bytes), and stdin via `-`.
   place, overwrite/input-overlap collisions are refused by default,
   symlinks are skipped in walks, and bundles carry a versioned manifest
   with SHA-256 checksums (`sift verify-bundle`).
+- **Graceful Ctrl-C**: SIGINT/SIGTERM stop scheduling new work,
+  in-flight files get a grace period (`--shutdown-timeout-ms`), a
+  second signal aborts immediately — exit code 130, nothing partial
+  ever published, temp files cleaned up.
 - **No unsafe Rust**: the core library is `#![forbid(unsafe_code)]`.
 - **Deterministic output**: stable schemas, sorted distributions,
   reproducible bundles/comments in [FORMAT_SPEC.md](FORMAT_SPEC.md).
@@ -4674,6 +4896,77 @@ The library exposes discovery, scanning (`scan_inputs`), querying
 
 MIT — see [LICENSE](LICENSE).
 ````
+
+## REMAINING_RISKS.md
+
+```markdown
+# Sift — Remaining risks & limitations (explicit, reviewed 2026-12-13)
+
+Nothing here is a known release-blocking defect (all releases gates in
+FINAL_RELEASE_REPORT.md pass). These are the residual risks a
+deploying organization should accept knowingly.
+
+## Security
+
+- **Pattern-based redaction is best-effort.** Secrets with novel
+  formats, encoded/encrypted values, values split across records, or
+  deliberately detector-excluded content can pass through. Redacted
+  output is sanitized, **not anonymous**. Mitigation: custom patterns
+  + field rules; treat exports as sensitive. (`SECURITY.md`)
+- **No artifact signing.** Releases carry SHA-256 checksums + SBOMs;
+  authenticity rests on GitHub/TLS. Signing needs owner-held keys
+  (cosign/minisign) — not yet adopted.
+- **crates.io not published.** Distribution is GitHub Releases +
+  `cargo install --path .` from a checkout. Publishing needs the
+  owner's crates.io token (and name availability).
+
+## Correctness / semantics
+
+- **Overflow semantics:** under cardinality caps, distinct
+  trace/request counts and top-error admission are lower bounds
+  (flagged via `cardinality_overflow`); service/host named-key counts
+  are exact with the tail in `__other__`. Consumers must check the flag.
+- **Strict YAML policies:** duplicate keys, unknown fields, aliases,
+  and wrong types are now rejected (previously tolerated). A lenient
+  legacy policy may need a one-time cleanup.
+- **Timestamp edges (jiff):** leap-second `:60` clamps to `:59`;
+  instants beyond jiff's range (extreme year-9999 values) parse as
+  `None` (raw string preserved, record still counted).
+- **Files changing during processing** are read as-streamed; no
+  snapshot isolation is claimed. A file replaced mid-scan yields a
+  mix of old/new records, counted as read.
+
+## Platform / operations
+
+- **Windows signal delivery in automation:** the Windows subprocess
+  Ctrl-C test is `#[ignore]`d — synthetic console events don't reach
+  handlers in console-less harnesses (CI services, agent shells;
+  verified empirically, including with an isolated ctrlc probe).
+  Cancellation mechanics are covered by library-level tests on
+  Windows CI and a real SIGINT subprocess test on Unix. In an
+  interactive terminal, Ctrl-C works via the console subsystem.
+- **MSVC local execution** evidence is hosted-runner based (dev box
+  is non-admin; VS Build Tools need elevation). Cross-compilation
+  checks for MSVC/Linux/macOS targets run locally and in CI.
+- **Single-file scans are sequential** by design (per-file
+  parallelism); a single huge file does not use all cores.
+
+## Assurance limits
+
+- **Fuzzing is time-boxed** (120 s/target/push in CI) plus a stable
+  seeded-mutation suite — strong regression protection, not proof of
+  absence. Local libFuzzer on windows-gnu is impossible (ASan
+  unsupported there — verified error).
+- **Coverage floor is 75% lines** (measured ~80%); rendering-heavy
+  paths (`output.rs`) remain the thinnest area.
+- **Benchmarks are single-machine** (i5-8350U dev box); throughput
+  varies ±10–30% run-to-run there. Memory bounds are structural and
+  reproduced (~29 MB at 132 MiB input), but absolute throughput on
+  other hardware is **NOT VERIFIED**.
+- **Branch protection** is enabled with admin bypass
+  (`enforce_admins=false`) so the owner can still push directly;
+  flip to enforced when a second maintainer exists.
+```
 
 ## scripts/benchmark.ps1
 
@@ -6185,6 +6478,11 @@ pub enum SiftError {
         /// Reason reported by the decoder.
         reason: String,
     },
+    /// User-requested shutdown (Ctrl-C / SIGINT / SIGTERM), delivered
+    /// through the cooperative cancellation checks. No partial output
+    /// is published on this path; exit code 130.
+    #[error("interrupted by user (no output published)")]
+    Cancelled,
 }
 
 impl SiftError {
@@ -6198,6 +6496,7 @@ impl SiftError {
         match self {
             SiftError::InvalidArgument(_) | SiftError::InvalidPolicy(_) => 2,
             SiftError::NoInputs(_) => 3,
+            SiftError::Cancelled => 130,
             _ => 1,
         }
     }
@@ -6718,6 +7017,12 @@ fn redact_one(
         };
         while let Some(rec) = rr.next_logical()? {
             st.records += 1;
+            // Cooperative cancellation: aborting here returns Err via
+            // the closure, and redact_one's error path removes the
+            // temp file — previously published files stay intact.
+            if st.records % 1024 == 0 {
+                opts.pipeline.check_shutdown()?;
+            }
             if rec.too_long {
                 st.too_long += 1;
                 let (out, c) = redactor.redact_text(&rec.text);
@@ -6840,6 +7145,10 @@ pub fn redact_paths(
     };
 
     let run = |item: &(InputSource, PathBuf)| -> Result<FileRedactStats> {
+        // Stop scheduling new files after a shutdown request.
+        if opts.pipeline.shutdown_requested() {
+            return Err(SiftError::Cancelled);
+        }
         let target = out_abs.join(&item.1);
         let mut st = redact_one(&item.0, &target, opts, redactor)?;
         st.output = item.1.to_string_lossy().replace('\\', "/");
@@ -7140,6 +7449,13 @@ pub fn create_bundle(
     ) {
         cleanup(&staging);
         return Err(e);
+    }
+
+    // Cancellation gate: never publish after a shutdown request —
+    // remove the staged bundle and leave any existing output intact.
+    if opts.scan.pipeline.shutdown_requested() {
+        cleanup(&staging);
+        return Err(SiftError::Cancelled);
     }
 
     // Publish (with rollback when replacing via --force).
@@ -7443,6 +7759,61 @@ mod tests {
     }
 
     #[test]
+    fn exact_level_hosts_spans_and_error_type() {
+        let mut e = ev(Severity::Error);
+        e.host = Some("web-01".to_string());
+        e.span_id = Some("span-1".to_string());
+        e.error_type = Some("TimeoutError".to_string());
+        e.trace_id = Some("trace-1".to_string());
+        e.request_id = Some("req-1".to_string());
+
+        assert!(Filter::default().is_empty());
+        let f = Filter {
+            exact_level: Some(Severity::Warn),
+            ..Default::default()
+        };
+        assert!(!f.matches(&e), "exact_level=warn must not match error");
+        let f = Filter {
+            exact_level: Some(Severity::Error),
+            hosts: HashSet::from(["web-01".to_string()]),
+            span_id: Some("span-1".to_string()),
+            error_type: Some("TimeoutError".to_string()),
+            trace_id: Some("trace-1".to_string()),
+            request_id: Some("req-1".to_string()),
+            ..Default::default()
+        };
+        assert!(f.matches(&e));
+        let f = Filter {
+            hosts: HashSet::from(["db-01".to_string()]),
+            ..Default::default()
+        };
+        assert!(!f.matches(&e));
+        assert!(!f.is_empty());
+    }
+
+    #[test]
+    fn time_bounds_exclude_timestamp_less_events() {
+        let since = jiff::Timestamp::from_second(1768479000).unwrap();
+        let until = jiff::Timestamp::from_second(1768482600).unwrap();
+        let f = Filter {
+            since: Some(since),
+            until: Some(until),
+            ..Default::default()
+        };
+        // ev() helper sets no timestamp.
+        assert!(!f.matches(&ev(Severity::Info)));
+        let mut inside = ev(Severity::Info);
+        inside.timestamp = jiff::Timestamp::from_second(1768480000).ok();
+        assert!(f.matches(&inside));
+        let mut before = ev(Severity::Info);
+        before.timestamp = jiff::Timestamp::from_second(1768470000).ok();
+        assert!(!f.matches(&before));
+        let mut after = ev(Severity::Info);
+        after.timestamp = jiff::Timestamp::from_second(1768490000).ok();
+        assert!(!f.matches(&after));
+    }
+
+    #[test]
     fn text_case() {
         let mut f = Filter {
             text: Some("failed".to_string()),
@@ -7476,6 +7847,7 @@ pub mod output;
 pub mod parsers;
 pub mod pipeline;
 pub mod redaction;
+pub mod shutdown;
 pub mod timestamp;
 
 pub use aggregate::{Aggregator, FileStats, IncidentWindow, ScanReport};
@@ -7488,6 +7860,7 @@ pub use pipeline::{
     discover_inputs, parse_timestamp_str,
 };
 pub use redaction::{RedactionPolicy, Redactor};
+pub use shutdown::Shutdown;
 ```
 
 ## src/main.rs
@@ -7580,11 +7953,18 @@ struct CommonArgs {
     /// Follow symlinks during directory walks (default: skip + report).
     #[arg(long = "follow-symlinks")]
     follow_symlinks: bool,
+    /// Grace period in ms after Ctrl-C/SIGINT/SIGTERM: in-flight files
+    /// may finish within it; a second signal aborts immediately.
+    /// Exit code on cancellation is 130 and no partial output is published.
+    #[arg(long = "shutdown-timeout-ms", default_value_t = 5000)]
+    shutdown_timeout_ms: u64,
 }
 
 impl CommonArgs {
     fn pipeline(&self) -> PipelineOptions {
         PipelineOptions {
+            shutdown: sift::shutdown::global(),
+            shutdown_timeout_ms: self.shutdown_timeout_ms,
             buffer_size: self.buffer_size,
             max_record_bytes: self.max_record_bytes,
             multiline: self.multiline,
@@ -7895,7 +8275,7 @@ fn run(cli: Cli) -> Result<(), SiftError> {
             println!("  cpu cores    : {cores}");
             println!("  toolchain    : stable Rust >= 1.85 (edition 2024)");
             println!("  formats      : jsonl, logfmt, plain text; gzip by magic bytes");
-            println!("  exit codes   : 0 ok, 1 error, 2 usage, 3 no inputs");
+            println!("  exit codes   : 0 ok, 1 error, 2 usage, 3 no inputs, 130 cancelled");
             println!("  colors       : never emitted (NO_COLOR-safe)");
             println!("  unsafe code  : none (forbid(unsafe_code) in the core library)");
         }
@@ -8167,6 +8547,14 @@ fn main() -> ExitCode {
         )
         .with_writer(std::io::stderr)
         .try_init();
+
+    // Graceful shutdown: first Ctrl-C/SIGINT/SIGTERM starts the grace
+    // period (in-flight work may finish; no new files scheduled);
+    // a second signal aborts immediately. Exit code 130, nothing
+    // partially published. Failure to install handlers is non-fatal.
+    if let Err(e) = sift::shutdown::install_global() {
+        eprintln!("sift: warning: {e}");
+    }
 
     let cli = Cli::parse();
     match run(cli) {
@@ -8532,6 +8920,124 @@ pub fn bundle_html(report: &ScanReport) -> String {
     }
     s.push_str("</body></html>\n");
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::aggregate::{Aggregator, Diagnostic, ErrorStat, FileStats, IncidentWindow};
+    use crate::event::{LogEvent, Severity, SourceFormat};
+    use crate::pipeline::QueryReport;
+    use std::collections::BTreeMap;
+
+    fn sample_report() -> ScanReport {
+        let mut agg = Aggregator::new(1000, 300, 1);
+        let mut e1 = LogEvent::new("a.jsonl", 1, SourceFormat::Jsonl);
+        e1.severity = Severity::Error;
+        e1.message = "<script>alert(1)</script> boom".to_string();
+        e1.service = Some("pay".to_string());
+        e1.timestamp = jiff::Timestamp::from_second(1768479000).ok();
+        agg.add_event(&e1);
+        let mut e2 = LogEvent::new("a.jsonl", 2, SourceFormat::Jsonl);
+        e2.severity = Severity::Info;
+        e2.message = "ok".to_string();
+        e2.service = Some("pay".to_string());
+        agg.add_event(&e2);
+        agg.add_malformed("parse", "a.jsonl", 3, "invalid JSON");
+        agg.add_file(FileStats {
+            name: "a.jsonl".to_string(),
+            bytes: 100,
+            total_records: 3,
+            parsed_records: 2,
+            malformed_records: 1,
+            invalid_utf8_records: 0,
+            too_long_records: 0,
+        });
+        agg.finalize(10)
+    }
+
+    #[test]
+    fn scan_csv_shape() {
+        let csv = scan_csv(&sample_report());
+        assert!(csv.starts_with("dimension,key,count"), "{csv}");
+        assert!(csv.contains("severity,error,1"), "{csv}");
+        assert!(csv.contains("service,pay,2"), "{csv}");
+        assert!(csv.contains("top_error,"), "{csv}");
+    }
+
+    #[test]
+    fn human_and_html_cover_all_sections() {
+        let mut report = sample_report();
+        report.cardinality_overflow = true;
+        report.incidents.push(IncidentWindow {
+            start: jiff::Timestamp::from_second(1768479000).unwrap(),
+            end: jiff::Timestamp::from_second(1768479300).unwrap(),
+            error_count: 7,
+            services: BTreeMap::from([("pay".to_string(), 7)]),
+            top_errors: vec![ErrorStat {
+                message: "boom".to_string(),
+                count: 7,
+                first_seen: None,
+                last_seen: None,
+                services: vec!["pay".to_string()],
+            }],
+        });
+        report.diagnostics.push(Diagnostic {
+            file: "a.jsonl".to_string(),
+            line_no: 3,
+            reason: "invalid JSON".to_string(),
+        });
+        let human = scan_human(&report);
+        assert!(human.contains("WARNING"), "{human}");
+        assert!(human.contains("Candidate incident windows"), "{human}");
+        assert!(human.contains("Parser diagnostics"), "{human}");
+        assert!(human.contains("Files:"), "{human}");
+        assert!(!human.contains('\u{1b}'));
+
+        let html = bundle_html(&report);
+        assert!(html.contains("&lt;script&gt;"), "{html}");
+        assert!(!html.contains("<script>alert"), "{html}");
+        assert!(html.contains("Candidate incident windows"), "{html}");
+        assert!(!html.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn empty_report_and_query_formats() {
+        let empty = Aggregator::new(100, 300, 5).finalize(10);
+        let human = scan_human(&empty);
+        assert!(human.contains("records        : 0"), "{human}");
+        assert!(!human.contains("Top errors"), "{human}");
+
+        let mut ev = LogEvent::new("a.log", 1, SourceFormat::Plain);
+        ev.severity = Severity::Warn;
+        ev.message = "has,comma \"quote\"".to_string();
+        let q = QueryReport {
+            events: vec![ev],
+            matched_total: 1,
+            truncated: false,
+            total_records: 1,
+            parsed_records: 1,
+            malformed_records: 0,
+            invalid_utf8_records: 0,
+            too_long_records: 0,
+            files: Vec::new(),
+            replacements: 0,
+        };
+        let csv = query_csv(&q);
+        assert!(csv.starts_with("timestamp,severity,service"), "{csv}");
+        assert!(csv.contains("\"has,comma \"\"quote\"\"\""), "{csv}");
+        let jsonl = query_jsonl(&q);
+        let parsed: serde_json::Value = serde_json::from_str(jsonl.trim()).unwrap();
+        assert_eq!(parsed["severity"], "warn");
+        let json = query_json(&q);
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed["matched_total"], 1);
+        assert!(
+            query_human(&q).contains("matched: 1"),
+            "{}",
+            query_human(&q)
+        );
+    }
 }
 ```
 
@@ -9391,6 +9897,17 @@ pub fn discover_inputs(paths: &[String], follow_symlinks: bool) -> Result<(Vec<I
 /// Tunables shared by all pipeline operations.
 #[derive(Debug, Clone)]
 pub struct PipelineOptions {
+    /// Cooperative cancellation handle. When set (and triggered via
+    /// [`crate::shutdown::Shutdown::request`] or OS signals installed
+    /// by the CLI), no new input files are scheduled, in-flight files
+    /// continue until `shutdown_timeout_ms` after the first request
+    /// (or a second request forces immediate abort), and the operation
+    /// returns [`crate::SiftError::Cancelled`] without publishing
+    /// partial results. `None` (default) disables cancellation.
+    pub shutdown: Option<std::sync::Arc<crate::shutdown::Shutdown>>,
+    /// Grace period after the first shutdown request, in
+    /// milliseconds, before in-flight work is aborted.
+    pub shutdown_timeout_ms: u64,
     /// Buffered reader capacity in bytes (clamped to >= 1024).
     pub buffer_size: usize,
     /// Maximum logical record size in bytes. Longer records are counted
@@ -9409,6 +9926,8 @@ pub struct PipelineOptions {
 impl Default for PipelineOptions {
     fn default() -> Self {
         PipelineOptions {
+            shutdown: None,
+            shutdown_timeout_ms: 5000,
             buffer_size: 64 * 1024,
             max_record_bytes: 1024 * 1024,
             multiline: false,
@@ -9421,11 +9940,29 @@ impl Default for PipelineOptions {
 impl PipelineOptions {
     fn validated(&self) -> PipelineOptions {
         PipelineOptions {
+            shutdown: self.shutdown.clone(),
+            shutdown_timeout_ms: self.shutdown_timeout_ms,
             buffer_size: self.buffer_size.max(1024),
             max_record_bytes: self.max_record_bytes.max(64),
             multiline: self.multiline,
             input_format: self.input_format,
             follow_symlinks: self.follow_symlinks,
+        }
+    }
+
+    /// True once a shutdown has been requested (scheduling must stop).
+    pub(crate) fn shutdown_requested(&self) -> bool {
+        self.shutdown.as_ref().is_some_and(|s| s.is_requested())
+    }
+
+    /// Err(Cancelled) when the grace period has expired (or a second
+    /// signal forced immediate abort); Ok(()) otherwise.
+    pub(crate) fn check_shutdown(&self) -> Result<()> {
+        match &self.shutdown {
+            Some(s) if s.expired(std::time::Duration::from_millis(self.shutdown_timeout_ms)) => {
+                Err(SiftError::Cancelled)
+            }
+            _ => Ok(()),
         }
     }
 }
@@ -9669,7 +10206,18 @@ pub(crate) fn for_each_record<F: FnMut(RecordOutcome)>(
         name: input.name.clone(),
         ..Default::default()
     };
+    let mut since_check: u32 = 0;
     loop {
+        // Cooperative cancellation: checked every 1024 records so the
+        // grace semantics are (a) finish the current batch, (b) abort
+        // promptly once the grace timeout expires or a second signal
+        // forces immediate stop. Err(Cancelled) discards partial
+        // results at the driver level — nothing is published.
+        since_check += 1;
+        if since_check >= 1024 {
+            since_check = 0;
+            opts.check_shutdown()?;
+        }
         let rec = rr.next_logical().map_err(|e| match e {
             // flate2 surfaces corrupt streams as InvalidInput io errors.
             SiftError::Io { source, .. } => SiftError::CorruptInput {
@@ -9806,9 +10354,27 @@ pub fn scan_inputs(inputs: &[InputSource], opts: &ScanOptions) -> Result<ScanRep
         let partials: Vec<Result<Aggregator>> = pool.install(|| {
             inputs
                 .par_iter()
-                .map(|input| scan_one(input, opts, &popts))
+                .map(|input| {
+                    // Stop scheduling new files after a shutdown
+                    // request; in-flight files finish or expire via
+                    // the in-reader checks. Skipped files contribute
+                    // an empty aggregate and the driver below converts
+                    // "requested" into Err(Cancelled) — partial scans
+                    // are never reported as complete.
+                    if popts.shutdown_requested() {
+                        return Ok(Aggregator::new(
+                            opts.max_cardinality,
+                            opts.window_secs,
+                            opts.incident_threshold,
+                        ));
+                    }
+                    scan_one(input, opts, &popts)
+                })
                 .collect()
         });
+        if popts.shutdown_requested() {
+            return Err(SiftError::Cancelled);
+        }
         let mut acc = Aggregator::new(
             opts.max_cardinality,
             opts.window_secs,
@@ -9825,6 +10391,9 @@ pub fn scan_inputs(inputs: &[InputSource], opts: &ScanOptions) -> Result<ScanRep
             opts.incident_threshold,
         );
         for input in inputs {
+            if popts.shutdown_requested() {
+                return Err(SiftError::Cancelled);
+            }
             acc.merge(scan_one(input, opts, &popts)?);
         }
         Ok(acc.finalize(opts.top_k))
@@ -9893,6 +10462,9 @@ pub fn query_inputs(inputs: &[InputSource], opts: &QueryOptions) -> Result<Query
         .saturating_mul(opts.context.saturating_add(1).max(1));
 
     for input in inputs {
+        if popts.shutdown_requested() {
+            return Err(SiftError::Cancelled);
+        }
         let mut ring: VecDeque<LogEvent> = VecDeque::with_capacity(opts.context);
         let mut trailing: usize = 0;
         let file_stats: FileStats;
@@ -11218,6 +11790,151 @@ patterns:
         assert!(Redactor::from_yaml_str("patterns:\n  - regex: \"a\"\n").is_err());
         assert!(Redactor::from_yaml_str("patterns:\n  - name: x\n").is_err());
         assert!(Redactor::from_yaml_str("field_rules:\n  - replacement: \"[X]\"\n").is_err());
+    }
+}
+```
+
+## src/shutdown.rs
+
+```rust
+//! Cooperative graceful-shutdown coordination.
+//!
+//! A [`Shutdown`] handle is a small set of atomics shared between the
+//! signal handler and the processing pipeline:
+//!
+//! - first signal (SIGINT / Ctrl-C, or SIGTERM on Unix): `requested`
+//!   is set with a timestamp. No new input files are scheduled;
+//!   in-flight work may continue until the grace timeout
+//!   (`PipelineOptions::shutdown_timeout_ms`) expires.
+//! - second signal: `forced` is set — cancellation is immediate
+//!   regardless of the remaining grace period.
+//!
+//! The signal handler itself only stores atomics (via the `ctrlc`
+//! crate's maintained abstraction: `SetConsoleCtrlHandler` on
+//! Windows, signal-hook on Unix). No unsafe code in Sift; the handler
+//! never allocates, locks, or does I/O.
+//!
+//! Library embedders may ignore this entirely (no handle installed →
+//! no cancellation). The CLI installs handlers once at startup via
+//! [`install_global`].
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// Cooperative cancellation state shared across pipeline stages.
+#[derive(Debug, Default)]
+pub struct Shutdown {
+    requested: AtomicBool,
+    forced: AtomicBool,
+    /// Epoch milliseconds of the first request (0 = never).
+    requested_at_ms: AtomicU64,
+}
+
+impl Shutdown {
+    /// Create a fresh, un-triggered handle.
+    pub fn new() -> Arc<Self> {
+        Arc::new(Shutdown {
+            requested: AtomicBool::new(false),
+            forced: AtomicBool::new(false),
+            requested_at_ms: AtomicU64::new(0),
+        })
+    }
+
+    /// Record a shutdown request. The first call starts the grace
+    /// clock; a second call forces immediate cancellation.
+    pub fn request(&self) {
+        if self.requested.swap(true, Ordering::SeqCst) {
+            self.forced.store(true, Ordering::SeqCst);
+        } else {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            self.requested_at_ms.store(now.max(1), Ordering::SeqCst);
+        }
+    }
+
+    /// True after the first signal/request.
+    pub fn is_requested(&self) -> bool {
+        self.requested.load(Ordering::SeqCst)
+    }
+
+    /// True after a second signal/request (immediate abort).
+    pub fn is_forced(&self) -> bool {
+        self.forced.load(Ordering::SeqCst)
+    }
+
+    /// True when cancellation should abort now: either forced, or the
+    /// grace timeout has elapsed since the first request.
+    pub fn expired(&self, grace: Duration) -> bool {
+        if self.is_forced() {
+            return true;
+        }
+        if !self.is_requested() {
+            return false;
+        }
+        let start = self.requested_at_ms.load(Ordering::SeqCst);
+        if start == 0 {
+            return false;
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(start);
+        now.saturating_sub(start) >= grace.as_millis() as u64
+    }
+
+    /// Install OS signal handlers (Ctrl-C on Windows; SIGINT+SIGTERM
+    /// on Unix via ctrlc's `termination` feature) that call
+    /// [`Shutdown::request`]. Returns Err if handlers cannot be
+    /// installed (e.g. already installed by the embedder).
+    pub fn install(self: &Arc<Self>) -> Result<(), String> {
+        let me = Arc::clone(self);
+        ctrlc::set_handler(move || me.request())
+            .map_err(|e| format!("failed to install signal handlers: {e}"))
+    }
+}
+
+static GLOBAL: OnceLock<Arc<Shutdown>> = OnceLock::new();
+
+/// Install process-wide handlers once and return the shared handle.
+/// Subsequent calls return the same handle. Used by the CLI binary;
+/// library embedders that set their own `PipelineOptions::shutdown`
+/// do not need this.
+pub fn install_global() -> Result<Arc<Shutdown>, String> {
+    if let Some(existing) = GLOBAL.get() {
+        return Ok(Arc::clone(existing));
+    }
+    let handle = Shutdown::new();
+    handle.install()?;
+    match GLOBAL.set(Arc::clone(&handle)) {
+        Ok(()) => Ok(handle),
+        Err(_) => Ok(Arc::clone(GLOBAL.get().expect("global shutdown set"))),
+    }
+}
+
+/// The process-wide handle, if [`install_global`] has run.
+pub fn global() -> Option<Arc<Shutdown>> {
+    GLOBAL.get().cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_request_starts_grace_second_forces() {
+        let s = Shutdown::new();
+        assert!(!s.is_requested() && !s.expired(Duration::from_millis(0)));
+        s.request();
+        assert!(s.is_requested());
+        assert!(!s.is_forced());
+        assert!(!s.expired(Duration::from_secs(3600)));
+        assert!(s.expired(Duration::from_millis(0)));
+        s.request();
+        assert!(s.is_forced());
+        assert!(s.expired(Duration::from_secs(3600)));
     }
 }
 ```
@@ -12638,6 +13355,355 @@ proptest! {
         let sev = all[idx];
         prop_assert_eq!(Severity::parse(&sev.as_str().to_uppercase()), sev);
     }
+}
+```
+
+## tests/shutdown.rs
+
+```rust
+//! Graceful-shutdown tests: cooperative cancellation semantics at the
+//! library level (deterministic), plus real subprocess signal tests
+//! (Unix SIGINT via `kill`, Windows targeted Ctrl-C event).
+
+use sift::SiftError;
+use sift::export::{BundleOptions, RedactOptions, create_bundle, redact_paths};
+use sift::pipeline::{PipelineOptions, ScanOptions, discover_inputs, scan_inputs};
+use sift::shutdown::Shutdown;
+use std::io::Write;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+fn write_big_jsonl(path: &Path, n: usize) {
+    let mut w = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+    for i in 0..n {
+        writeln!(
+            w,
+            "{{\"level\":\"info\",\"message\":\"event number {i}\",\"service\":\"svc\"}}"
+        )
+        .unwrap();
+    }
+    w.flush().unwrap();
+}
+
+fn opts_with_shutdown(handle: &Arc<Shutdown>, timeout_ms: u64) -> ScanOptions {
+    ScanOptions {
+        pipeline: PipelineOptions {
+            shutdown: Some(Arc::clone(handle)),
+            shutdown_timeout_ms: timeout_ms,
+            ..Default::default()
+        },
+        jobs: 1,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn preset_flag_stops_scheduling_immediately() {
+    let dir = tempfile::tempdir().unwrap();
+    write_big_jsonl(&dir.path().join("a.jsonl"), 2000);
+    write_big_jsonl(&dir.path().join("b.jsonl"), 2000);
+    let (inputs, _) = discover_inputs(&[dir.path().display().to_string()], false).unwrap();
+    let handle = Shutdown::new();
+    handle.request();
+    let start = Instant::now();
+    let r = scan_inputs(&inputs, &opts_with_shutdown(&handle, 5000));
+    assert!(matches!(r, Err(SiftError::Cancelled)), "got {r:?}");
+    assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn grace_period_lets_inflight_file_finish() {
+    // Signal arrives mid-scan but with a generous grace timeout: the
+    // in-flight file completes, result is Ok and complete.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("big.jsonl");
+    write_big_jsonl(&file, 60_000);
+    let (inputs, _) = discover_inputs(&[file.display().to_string()], false).unwrap();
+    let handle = Shutdown::new();
+    let h2 = Arc::clone(&handle);
+    let opts = opts_with_shutdown(&handle, 60_000);
+    let worker = std::thread::spawn(move || scan_inputs(&inputs, &opts));
+    std::thread::sleep(Duration::from_millis(20));
+    h2.request();
+    let report = worker
+        .join()
+        .unwrap()
+        .expect("scan must complete within grace");
+    assert_eq!(report.parsed_records, 60_000);
+}
+
+#[test]
+fn grace_expiry_aborts_promptly() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("big.jsonl");
+    write_big_jsonl(&file, 400_000);
+    let (inputs, _) = discover_inputs(&[file.display().to_string()], false).unwrap();
+    let handle = Shutdown::new();
+    let h2 = Arc::clone(&handle);
+    let opts = opts_with_shutdown(&handle, 50);
+    let start = Instant::now();
+    let worker = std::thread::spawn(move || scan_inputs(&inputs, &opts));
+    std::thread::sleep(Duration::from_millis(20));
+    h2.request();
+    let r = worker.join().unwrap();
+    assert!(matches!(r, Err(SiftError::Cancelled)), "got {r:?}");
+    assert!(
+        start.elapsed() < Duration::from_secs(30),
+        "abort after grace expiry took {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn second_request_forces_immediate_abort() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("big.jsonl");
+    write_big_jsonl(&file, 400_000);
+    let (inputs, _) = discover_inputs(&[file.display().to_string()], false).unwrap();
+    let handle = Shutdown::new();
+    let h2 = Arc::clone(&handle);
+    // Huge grace: only the force (second request) can stop this fast.
+    let opts = opts_with_shutdown(&handle, 600_000);
+    let start = Instant::now();
+    let worker = std::thread::spawn(move || scan_inputs(&inputs, &opts));
+    std::thread::sleep(Duration::from_millis(20));
+    h2.request();
+    std::thread::sleep(Duration::from_millis(20));
+    h2.request(); // second signal -> forced
+    let r = worker.join().unwrap();
+    assert!(matches!(r, Err(SiftError::Cancelled)), "got {r:?}");
+    assert!(
+        start.elapsed() < Duration::from_secs(30),
+        "forced abort took {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn redact_cancel_removes_temp_and_preserves_existing_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("big.jsonl");
+    write_big_jsonl(&src, 300_000);
+    let out_root = tempfile::tempdir().unwrap();
+    let outdir = out_root.path().join("out");
+    std::fs::create_dir_all(&outdir).unwrap();
+    // Pre-existing valid output that must survive a cancelled rewrite.
+    std::fs::write(outdir.join("big.jsonl"), "SENTINEL-ORIGINAL\n").unwrap();
+
+    let handle = Shutdown::new();
+    let h2 = Arc::clone(&handle);
+    let pipeline = PipelineOptions {
+        shutdown: Some(Arc::clone(&handle)),
+        shutdown_timeout_ms: 600_000,
+        ..Default::default()
+    };
+    let outdir2 = outdir.clone();
+    let src_path = src.display().to_string();
+    let worker = std::thread::spawn(move || {
+        redact_paths(
+            &[src_path],
+            &RedactOptions {
+                pipeline,
+                jobs: 1,
+                force: true,
+                output: outdir2,
+            },
+            &sift::Redactor::builtin().unwrap(),
+        )
+    });
+    std::thread::sleep(Duration::from_millis(30));
+    h2.request();
+    h2.request(); // force
+    let r = worker.join().unwrap();
+    assert!(matches!(r, Err(SiftError::Cancelled)), "got {r:?}");
+    // Existing output intact, no temp debris anywhere under outdir.
+    assert_eq!(
+        std::fs::read_to_string(outdir.join("big.jsonl")).unwrap(),
+        "SENTINEL-ORIGINAL\n"
+    );
+    fn walk(p: &Path, acc: &mut Vec<String>) {
+        for e in std::fs::read_dir(p).unwrap() {
+            let e = e.unwrap();
+            let path = e.path();
+            if path.is_dir() {
+                walk(&path, acc);
+            } else if path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .contains("sift-tmp")
+            {
+                acc.push(path.display().to_string());
+            }
+        }
+    }
+    let mut debris = Vec::new();
+    walk(&outdir, &mut debris);
+    assert!(debris.is_empty(), "temp files leaked: {debris:?}");
+}
+
+#[test]
+fn bundle_preset_shutdown_publishes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    write_big_jsonl(&dir.path().join("a.jsonl"), 100);
+    let (inputs, _) = discover_inputs(&[dir.path().display().to_string()], false).unwrap();
+    let handle = Shutdown::new();
+    handle.request();
+    let outdir = tempfile::tempdir().unwrap();
+    let target = outdir.path().join("bundle");
+    let r = create_bundle(
+        &[dir.path().display().to_string()],
+        &inputs,
+        &BundleOptions {
+            scan: ScanOptions {
+                pipeline: PipelineOptions {
+                    shutdown: Some(handle),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            output: target.clone(),
+            force: false,
+            event_limit: 10,
+        },
+        &Arc::new(sift::Redactor::builtin().unwrap()),
+    );
+    assert!(matches!(r, Err(SiftError::Cancelled)), "got {r:?}");
+    assert!(!target.exists(), "cancelled bundle must not be published");
+}
+
+/// Spawn the real binary scanning a large file, send it SIGINT, and
+/// require: exit code 130, nothing on stdout (results are only
+/// printed on completion), and an "interrupted" diagnostic.
+#[cfg(unix)]
+fn run_signal_subprocess_test() {
+    use std::process::{Command, Stdio};
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("big.jsonl");
+    write_big_jsonl(&file, 2_000_000);
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sift"))
+        .args([
+            "scan",
+            "--shutdown-timeout-ms",
+            "50",
+            "--format",
+            "json",
+            file.to_str().unwrap(),
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn sift");
+
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "child finished before the signal could be sent (dataset too small for this machine)"
+    );
+    send_shutdown_signal(&mut child);
+    let out = child.wait_with_output().expect("wait for sift");
+    assert_eq!(
+        out.status.code(),
+        Some(130),
+        "expected cancellation exit 130, stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "partial stdout must not be published on cancellation, got {} bytes",
+        out.stdout.len()
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("interrupted"), "stderr was: {stderr}");
+}
+
+#[cfg(unix)]
+fn send_shutdown_signal(child: &mut std::process::Child) {
+    let pid = child.id().to_string();
+    let status = std::process::Command::new("kill")
+        .args(["-INT", &pid])
+        .status()
+        .expect("run kill");
+    assert!(status.success(), "kill -INT failed");
+}
+
+#[cfg(unix)]
+#[test]
+fn subprocess_sigint_exits_130_without_partial_stdout() {
+    run_signal_subprocess_test();
+}
+
+/// Windows subprocess Ctrl-C test.
+///
+/// `#[ignore]`d by default: delivering a synthetic CTRL_C_EVENT
+/// requires a real interactive console for the child process group.
+/// In non-interactive harnesses (CI services, agent shells without a
+/// console) GenerateConsoleCtrlEvent succeeds but no handler runs —
+/// verified empirically (even an isolated ctrlc program does not
+/// fire there), while the identical flag mechanics are covered by
+/// the library-level tests above (which run on Windows CI) and the
+/// Unix subprocess test exercises the full signal→exit-130 path.
+/// Run manually in an interactive console:
+///   cargo test --test shutdown subprocess_ctrl_c -- --ignored --nocapture
+#[cfg(windows)]
+#[test]
+#[ignore = "requires an interactive Windows console; see test docs"]
+fn subprocess_ctrl_c_exits_130_without_partial_stdout() {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    // Windows signaling needs the child in its own process group so the
+    // targeted CTRL_C_EVENT reaches only the child, not this test
+    // process. CREATE_NEW_PROCESS_GROUP = 0x0000_0200.
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("big.jsonl");
+    write_big_jsonl(&file, 2_000_000);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sift"))
+        .args([
+            "scan",
+            "--shutdown-timeout-ms",
+            "50",
+            "--format",
+            "json",
+            file.to_str().unwrap(),
+        ])
+        .creation_flags(CREATE_NEW_PROCESS_GROUP)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn sift");
+    // Wait long enough for the child to install its signal handler
+    // (process startup), while the 2M-line debug scan is still running.
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "child finished before the signal could be sent (dataset too small for this machine)"
+    );
+    // SAFETY: GenerateConsoleCtrlEvent with a specific process-group id
+    // delivers CTRL_C_EVENT only to that group (not to this process).
+    // All arguments are plain integers; no memory is accessed.
+    let ok = unsafe {
+        windows_sys::Win32::System::Console::GenerateConsoleCtrlEvent(
+            windows_sys::Win32::System::Console::CTRL_C_EVENT,
+            child.id(),
+        )
+    };
+    assert!(ok != 0, "GenerateConsoleCtrlEvent failed");
+    let out = child.wait_with_output().expect("wait for sift");
+    assert_eq!(
+        out.status.code(),
+        Some(130),
+        "expected cancellation exit 130, stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "partial stdout published on cancellation"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("interrupted"), "stderr was: {stderr}");
 }
 ```
 

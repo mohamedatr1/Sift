@@ -16,6 +16,7 @@ pub mod output;
 pub mod parsers;
 pub mod pipeline;
 pub mod redaction;
+pub mod shutdown;
 pub mod timestamp;
 
 pub use aggregate::{Aggregator, FileStats, IncidentWindow, ScanReport};
@@ -28,3 +29,4 @@ pub use pipeline::{
     discover_inputs, parse_timestamp_str,
 };
 pub use redaction::{RedactionPolicy, Redactor};
+pub use shutdown::Shutdown;

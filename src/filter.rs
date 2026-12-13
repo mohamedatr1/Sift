@@ -157,6 +157,61 @@ mod tests {
     }
 
     #[test]
+    fn exact_level_hosts_spans_and_error_type() {
+        let mut e = ev(Severity::Error);
+        e.host = Some("web-01".to_string());
+        e.span_id = Some("span-1".to_string());
+        e.error_type = Some("TimeoutError".to_string());
+        e.trace_id = Some("trace-1".to_string());
+        e.request_id = Some("req-1".to_string());
+
+        assert!(Filter::default().is_empty());
+        let f = Filter {
+            exact_level: Some(Severity::Warn),
+            ..Default::default()
+        };
+        assert!(!f.matches(&e), "exact_level=warn must not match error");
+        let f = Filter {
+            exact_level: Some(Severity::Error),
+            hosts: HashSet::from(["web-01".to_string()]),
+            span_id: Some("span-1".to_string()),
+            error_type: Some("TimeoutError".to_string()),
+            trace_id: Some("trace-1".to_string()),
+            request_id: Some("req-1".to_string()),
+            ..Default::default()
+        };
+        assert!(f.matches(&e));
+        let f = Filter {
+            hosts: HashSet::from(["db-01".to_string()]),
+            ..Default::default()
+        };
+        assert!(!f.matches(&e));
+        assert!(!f.is_empty());
+    }
+
+    #[test]
+    fn time_bounds_exclude_timestamp_less_events() {
+        let since = jiff::Timestamp::from_second(1768479000).unwrap();
+        let until = jiff::Timestamp::from_second(1768482600).unwrap();
+        let f = Filter {
+            since: Some(since),
+            until: Some(until),
+            ..Default::default()
+        };
+        // ev() helper sets no timestamp.
+        assert!(!f.matches(&ev(Severity::Info)));
+        let mut inside = ev(Severity::Info);
+        inside.timestamp = jiff::Timestamp::from_second(1768480000).ok();
+        assert!(f.matches(&inside));
+        let mut before = ev(Severity::Info);
+        before.timestamp = jiff::Timestamp::from_second(1768470000).ok();
+        assert!(!f.matches(&before));
+        let mut after = ev(Severity::Info);
+        after.timestamp = jiff::Timestamp::from_second(1768490000).ok();
+        assert!(!f.matches(&after));
+    }
+
+    #[test]
     fn text_case() {
         let mut f = Filter {
             text: Some("failed".to_string()),

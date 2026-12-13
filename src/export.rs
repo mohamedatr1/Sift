@@ -238,6 +238,12 @@ fn redact_one(
         };
         while let Some(rec) = rr.next_logical()? {
             st.records += 1;
+            // Cooperative cancellation: aborting here returns Err via
+            // the closure, and redact_one's error path removes the
+            // temp file — previously published files stay intact.
+            if st.records % 1024 == 0 {
+                opts.pipeline.check_shutdown()?;
+            }
             if rec.too_long {
                 st.too_long += 1;
                 let (out, c) = redactor.redact_text(&rec.text);
@@ -360,6 +366,10 @@ pub fn redact_paths(
     };
 
     let run = |item: &(InputSource, PathBuf)| -> Result<FileRedactStats> {
+        // Stop scheduling new files after a shutdown request.
+        if opts.pipeline.shutdown_requested() {
+            return Err(SiftError::Cancelled);
+        }
         let target = out_abs.join(&item.1);
         let mut st = redact_one(&item.0, &target, opts, redactor)?;
         st.output = item.1.to_string_lossy().replace('\\', "/");
@@ -660,6 +670,13 @@ pub fn create_bundle(
     ) {
         cleanup(&staging);
         return Err(e);
+    }
+
+    // Cancellation gate: never publish after a shutdown request —
+    // remove the staged bundle and leave any existing output intact.
+    if opts.scan.pipeline.shutdown_requested() {
+        cleanup(&staging);
+        return Err(SiftError::Cancelled);
     }
 
     // Publish (with rollback when replacing via --force).

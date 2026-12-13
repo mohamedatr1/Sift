@@ -166,6 +166,17 @@ pub fn discover_inputs(paths: &[String], follow_symlinks: bool) -> Result<(Vec<I
 /// Tunables shared by all pipeline operations.
 #[derive(Debug, Clone)]
 pub struct PipelineOptions {
+    /// Cooperative cancellation handle. When set (and triggered via
+    /// [`crate::shutdown::Shutdown::request`] or OS signals installed
+    /// by the CLI), no new input files are scheduled, in-flight files
+    /// continue until `shutdown_timeout_ms` after the first request
+    /// (or a second request forces immediate abort), and the operation
+    /// returns [`crate::SiftError::Cancelled`] without publishing
+    /// partial results. `None` (default) disables cancellation.
+    pub shutdown: Option<std::sync::Arc<crate::shutdown::Shutdown>>,
+    /// Grace period after the first shutdown request, in
+    /// milliseconds, before in-flight work is aborted.
+    pub shutdown_timeout_ms: u64,
     /// Buffered reader capacity in bytes (clamped to >= 1024).
     pub buffer_size: usize,
     /// Maximum logical record size in bytes. Longer records are counted
@@ -184,6 +195,8 @@ pub struct PipelineOptions {
 impl Default for PipelineOptions {
     fn default() -> Self {
         PipelineOptions {
+            shutdown: None,
+            shutdown_timeout_ms: 5000,
             buffer_size: 64 * 1024,
             max_record_bytes: 1024 * 1024,
             multiline: false,
@@ -196,11 +209,29 @@ impl Default for PipelineOptions {
 impl PipelineOptions {
     fn validated(&self) -> PipelineOptions {
         PipelineOptions {
+            shutdown: self.shutdown.clone(),
+            shutdown_timeout_ms: self.shutdown_timeout_ms,
             buffer_size: self.buffer_size.max(1024),
             max_record_bytes: self.max_record_bytes.max(64),
             multiline: self.multiline,
             input_format: self.input_format,
             follow_symlinks: self.follow_symlinks,
+        }
+    }
+
+    /// True once a shutdown has been requested (scheduling must stop).
+    pub(crate) fn shutdown_requested(&self) -> bool {
+        self.shutdown.as_ref().is_some_and(|s| s.is_requested())
+    }
+
+    /// Err(Cancelled) when the grace period has expired (or a second
+    /// signal forced immediate abort); Ok(()) otherwise.
+    pub(crate) fn check_shutdown(&self) -> Result<()> {
+        match &self.shutdown {
+            Some(s) if s.expired(std::time::Duration::from_millis(self.shutdown_timeout_ms)) => {
+                Err(SiftError::Cancelled)
+            }
+            _ => Ok(()),
         }
     }
 }
@@ -444,7 +475,18 @@ pub(crate) fn for_each_record<F: FnMut(RecordOutcome)>(
         name: input.name.clone(),
         ..Default::default()
     };
+    let mut since_check: u32 = 0;
     loop {
+        // Cooperative cancellation: checked every 1024 records so the
+        // grace semantics are (a) finish the current batch, (b) abort
+        // promptly once the grace timeout expires or a second signal
+        // forces immediate stop. Err(Cancelled) discards partial
+        // results at the driver level — nothing is published.
+        since_check += 1;
+        if since_check >= 1024 {
+            since_check = 0;
+            opts.check_shutdown()?;
+        }
         let rec = rr.next_logical().map_err(|e| match e {
             // flate2 surfaces corrupt streams as InvalidInput io errors.
             SiftError::Io { source, .. } => SiftError::CorruptInput {
@@ -581,9 +623,27 @@ pub fn scan_inputs(inputs: &[InputSource], opts: &ScanOptions) -> Result<ScanRep
         let partials: Vec<Result<Aggregator>> = pool.install(|| {
             inputs
                 .par_iter()
-                .map(|input| scan_one(input, opts, &popts))
+                .map(|input| {
+                    // Stop scheduling new files after a shutdown
+                    // request; in-flight files finish or expire via
+                    // the in-reader checks. Skipped files contribute
+                    // an empty aggregate and the driver below converts
+                    // "requested" into Err(Cancelled) — partial scans
+                    // are never reported as complete.
+                    if popts.shutdown_requested() {
+                        return Ok(Aggregator::new(
+                            opts.max_cardinality,
+                            opts.window_secs,
+                            opts.incident_threshold,
+                        ));
+                    }
+                    scan_one(input, opts, &popts)
+                })
                 .collect()
         });
+        if popts.shutdown_requested() {
+            return Err(SiftError::Cancelled);
+        }
         let mut acc = Aggregator::new(
             opts.max_cardinality,
             opts.window_secs,
@@ -600,6 +660,9 @@ pub fn scan_inputs(inputs: &[InputSource], opts: &ScanOptions) -> Result<ScanRep
             opts.incident_threshold,
         );
         for input in inputs {
+            if popts.shutdown_requested() {
+                return Err(SiftError::Cancelled);
+            }
             acc.merge(scan_one(input, opts, &popts)?);
         }
         Ok(acc.finalize(opts.top_k))
@@ -668,6 +731,9 @@ pub fn query_inputs(inputs: &[InputSource], opts: &QueryOptions) -> Result<Query
         .saturating_mul(opts.context.saturating_add(1).max(1));
 
     for input in inputs {
+        if popts.shutdown_requested() {
+            return Err(SiftError::Cancelled);
+        }
         let mut ring: VecDeque<LogEvent> = VecDeque::with_capacity(opts.context);
         let mut trailing: usize = 0;
         let file_stats: FileStats;

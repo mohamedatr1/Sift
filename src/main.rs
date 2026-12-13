@@ -85,11 +85,18 @@ struct CommonArgs {
     /// Follow symlinks during directory walks (default: skip + report).
     #[arg(long = "follow-symlinks")]
     follow_symlinks: bool,
+    /// Grace period in ms after Ctrl-C/SIGINT/SIGTERM: in-flight files
+    /// may finish within it; a second signal aborts immediately.
+    /// Exit code on cancellation is 130 and no partial output is published.
+    #[arg(long = "shutdown-timeout-ms", default_value_t = 5000)]
+    shutdown_timeout_ms: u64,
 }
 
 impl CommonArgs {
     fn pipeline(&self) -> PipelineOptions {
         PipelineOptions {
+            shutdown: sift::shutdown::global(),
+            shutdown_timeout_ms: self.shutdown_timeout_ms,
             buffer_size: self.buffer_size,
             max_record_bytes: self.max_record_bytes,
             multiline: self.multiline,
@@ -400,7 +407,7 @@ fn run(cli: Cli) -> Result<(), SiftError> {
             println!("  cpu cores    : {cores}");
             println!("  toolchain    : stable Rust >= 1.85 (edition 2024)");
             println!("  formats      : jsonl, logfmt, plain text; gzip by magic bytes");
-            println!("  exit codes   : 0 ok, 1 error, 2 usage, 3 no inputs");
+            println!("  exit codes   : 0 ok, 1 error, 2 usage, 3 no inputs, 130 cancelled");
             println!("  colors       : never emitted (NO_COLOR-safe)");
             println!("  unsafe code  : none (forbid(unsafe_code) in the core library)");
         }
@@ -672,6 +679,14 @@ fn main() -> ExitCode {
         )
         .with_writer(std::io::stderr)
         .try_init();
+
+    // Graceful shutdown: first Ctrl-C/SIGINT/SIGTERM starts the grace
+    // period (in-flight work may finish; no new files scheduled);
+    // a second signal aborts immediately. Exit code 130, nothing
+    // partially published. Failure to install handlers is non-fatal.
+    if let Err(e) = sift::shutdown::install_global() {
+        eprintln!("sift: warning: {e}");
+    }
 
     let cli = Cli::parse();
     match run(cli) {

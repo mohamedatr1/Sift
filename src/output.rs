@@ -348,3 +348,121 @@ pub fn bundle_html(report: &ScanReport) -> String {
     s.push_str("</body></html>\n");
     s
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::aggregate::{Aggregator, Diagnostic, ErrorStat, FileStats, IncidentWindow};
+    use crate::event::{LogEvent, Severity, SourceFormat};
+    use crate::pipeline::QueryReport;
+    use std::collections::BTreeMap;
+
+    fn sample_report() -> ScanReport {
+        let mut agg = Aggregator::new(1000, 300, 1);
+        let mut e1 = LogEvent::new("a.jsonl", 1, SourceFormat::Jsonl);
+        e1.severity = Severity::Error;
+        e1.message = "<script>alert(1)</script> boom".to_string();
+        e1.service = Some("pay".to_string());
+        e1.timestamp = jiff::Timestamp::from_second(1768479000).ok();
+        agg.add_event(&e1);
+        let mut e2 = LogEvent::new("a.jsonl", 2, SourceFormat::Jsonl);
+        e2.severity = Severity::Info;
+        e2.message = "ok".to_string();
+        e2.service = Some("pay".to_string());
+        agg.add_event(&e2);
+        agg.add_malformed("parse", "a.jsonl", 3, "invalid JSON");
+        agg.add_file(FileStats {
+            name: "a.jsonl".to_string(),
+            bytes: 100,
+            total_records: 3,
+            parsed_records: 2,
+            malformed_records: 1,
+            invalid_utf8_records: 0,
+            too_long_records: 0,
+        });
+        agg.finalize(10)
+    }
+
+    #[test]
+    fn scan_csv_shape() {
+        let csv = scan_csv(&sample_report());
+        assert!(csv.starts_with("dimension,key,count"), "{csv}");
+        assert!(csv.contains("severity,error,1"), "{csv}");
+        assert!(csv.contains("service,pay,2"), "{csv}");
+        assert!(csv.contains("top_error,"), "{csv}");
+    }
+
+    #[test]
+    fn human_and_html_cover_all_sections() {
+        let mut report = sample_report();
+        report.cardinality_overflow = true;
+        report.incidents.push(IncidentWindow {
+            start: jiff::Timestamp::from_second(1768479000).unwrap(),
+            end: jiff::Timestamp::from_second(1768479300).unwrap(),
+            error_count: 7,
+            services: BTreeMap::from([("pay".to_string(), 7)]),
+            top_errors: vec![ErrorStat {
+                message: "boom".to_string(),
+                count: 7,
+                first_seen: None,
+                last_seen: None,
+                services: vec!["pay".to_string()],
+            }],
+        });
+        report.diagnostics.push(Diagnostic {
+            file: "a.jsonl".to_string(),
+            line_no: 3,
+            reason: "invalid JSON".to_string(),
+        });
+        let human = scan_human(&report);
+        assert!(human.contains("WARNING"), "{human}");
+        assert!(human.contains("Candidate incident windows"), "{human}");
+        assert!(human.contains("Parser diagnostics"), "{human}");
+        assert!(human.contains("Files:"), "{human}");
+        assert!(!human.contains('\u{1b}'));
+
+        let html = bundle_html(&report);
+        assert!(html.contains("&lt;script&gt;"), "{html}");
+        assert!(!html.contains("<script>alert"), "{html}");
+        assert!(html.contains("Candidate incident windows"), "{html}");
+        assert!(!html.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn empty_report_and_query_formats() {
+        let empty = Aggregator::new(100, 300, 5).finalize(10);
+        let human = scan_human(&empty);
+        assert!(human.contains("records        : 0"), "{human}");
+        assert!(!human.contains("Top errors"), "{human}");
+
+        let mut ev = LogEvent::new("a.log", 1, SourceFormat::Plain);
+        ev.severity = Severity::Warn;
+        ev.message = "has,comma \"quote\"".to_string();
+        let q = QueryReport {
+            events: vec![ev],
+            matched_total: 1,
+            truncated: false,
+            total_records: 1,
+            parsed_records: 1,
+            malformed_records: 0,
+            invalid_utf8_records: 0,
+            too_long_records: 0,
+            files: Vec::new(),
+            replacements: 0,
+        };
+        let csv = query_csv(&q);
+        assert!(csv.starts_with("timestamp,severity,service"), "{csv}");
+        assert!(csv.contains("\"has,comma \"\"quote\"\"\""), "{csv}");
+        let jsonl = query_jsonl(&q);
+        let parsed: serde_json::Value = serde_json::from_str(jsonl.trim()).unwrap();
+        assert_eq!(parsed["severity"], "warn");
+        let json = query_json(&q);
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed["matched_total"], 1);
+        assert!(
+            query_human(&q).contains("matched: 1"),
+            "{}",
+            query_human(&q)
+        );
+    }
+}

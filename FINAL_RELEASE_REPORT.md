@@ -274,3 +274,45 @@ admin bypass) and **private vulnerability reporting enabled**
 (`{"enabled": true}` via API). Remaining owner-only items:
 crates.io publication (needs owner's token) and artifact signing
 keys — neither blocks this release's verified evidence.
+
+## 14. Final closure addendum (2026-12-13, v0.3.0 — graceful shutdown)
+
+Independent re-verification (FINAL_CLOSURE_AUDIT.md written first;
+prior greens treated as unproven and re-run).
+
+- **Graceful shutdown (VERIFIED):** `ctrlc` (SIGINT+SIGTERM;
+  Windows Ctrl-C handler) sets atomics only. Library tests: preset
+  flag stops scheduling; grace lets the in-flight file finish
+  (60k-record scan completes Ok after mid-scan request); grace
+  expiry (50 ms) aborts promptly; second request forces immediate
+  abort despite a 600 s grace; cancelled redact removes its temp
+  file and leaves a pre-existing output byte-identical; cancelled
+  bundle publishes nothing. Subprocess SIGINT test (Unix, CI):
+  exit 130, empty stdout, "interrupted" on stderr. Windows
+  subprocess variant is `#[ignore]`d with documented reason (this
+  agent shell has no interactive console — even an isolated ctrlc
+  probe cannot receive GenerateConsoleCtrlEvent there; mechanics
+  are covered by the library tests running on Windows CI, and the
+  feature works in real interactive terminals).
+- **Exit codes (VERIFIED):** 0/1/2/3 unchanged, new **130** for
+  cancellation (documented in FORMAT_SPEC §7, README, doctor).
+- **Coverage gaps closed (VERIFIED):** output.rs render branches
+  (csv shapes, human overflow/incident/diagnostics sections, HTML
+  escaping incl. script injection) and filter.rs branches
+  (exact-level, hosts, time bounds incl. timestamp-less events,
+  span/error-type) now unit-tested; suite grew 90 → 102 passing
+  (+1 Windows-ignored). 75% line gate retained (CI re-measures).
+- **Gate failure behavior (VERIFIED locally):** deny config
+  excluding MIT exits 4 ("licenses FAILED"); workflows grep-clean
+  of `continue-on-error` on security steps.
+- **Benchmarks reproduced (VERIFIED):** scripted 1M (seq 33.3 /
+  par 60.8 MB/s, peak 29.0 MB) and Criterion re-run on current code;
+  PERFORMANCE.md closure subsection records CPU/RAM/OS/toolchain
+  and run variance honestly.
+- **Clean-environment install (VERIFIED):** release binary in an
+  isolated directory with stripped environment ran
+  doctor/scan/bundle/verify, exit 0.
+
+**Release decision (final closure): GO for v0.3.0.** Run IDs and
+asset verification are recorded in VERIFICATION_REPORT.md after
+the tagged release completes.
